@@ -39,11 +39,8 @@ jobs:
         include:
           - { os: ubuntu-latest, app: release/linux-unpacked/transformr }
           - { os: windows-latest, app: release/win-unpacked/Transformr.exe }
-          # The second one is the Intel build, which this runner starts through Rosetta.
-          - os: macos-latest
-            app: >-
-              release/mac-arm64/Transformr.app/Contents/MacOS/Transformr
-              release/mac/Transformr.app/Contents/MacOS/Transformr
+          - { os: macos-latest, app: release/mac-arm64/Transformr.app/Contents/MacOS/Transformr }
+          - { os: macos-15-intel, app: release/mac/Transformr.app/Contents/MacOS/Transformr }
     name: package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -64,10 +61,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Convert files in the packaged app
         shell: bash
-        run: |
-          for app in ${{ matrix.app }}; do
-            APP="$app" ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/e2e.mjs
-          done
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/e2e.mjs
+        env:
+          APP: ${{ matrix.app }}
       # Straight to the release: workflow artifacts this large exhaust the account's storage quota.
       - if: startsWith(github.ref, 'refs/tags/')
         shell: bash
