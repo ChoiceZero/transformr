@@ -24,7 +24,7 @@ async function page(event) {
     event.waitUntil(saveShell(response.clone()).catch(() => {}))
     return isolate(response)
   } catch (error) {
-    const cached = await caches.match(SHELL)
+    const cached = await (await caches.open(CACHE)).match(SHELL)
     if (cached) return cached
     throw error
   }

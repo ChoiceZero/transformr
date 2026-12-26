@@ -4,7 +4,8 @@
 //   APP=release/linux-unpacked/transformr node …   the packaged desktop app
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
@@ -35,6 +36,8 @@ if (executablePath) {
   const profile = await mkdtemp(join(tmpdir(), 'transformr-'))
   const app = spawn(executablePath, ['--remote-debugging-port=0', `--user-data-dir=${profile}`,
     ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { stdio: 'ignore' })
+  // Whatever goes wrong below, the app must not stay open.
+  process.on('exit', () => app.kill())
   const endpoint = await until(async () => {
     const [port] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')
     const address = `http://127.0.0.1:${port}`
@@ -47,7 +50,14 @@ if (executablePath) {
   // The window opened before anyone was watching, so watch it start again.
   await page.reload()
   pages.push(page)
-  close = async () => (await browser.close(), app.kill())
+  close = async () => {
+    const exited = once(app, 'exit')
+    await browser.close()
+    app.kill()
+    await exited
+    // Windows can hold on to files a moment longer. A leftover temporary folder is no reason to fail.
+    await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
+  }
 } else {
   let target = url
   let server
