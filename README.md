@@ -36,8 +36,9 @@ serve `dist/`. Two things matter:
 
 - **HTTPS.** Browsers only allow LibreOffice's threads on `https://` or `localhost`. Put a TLS proxy in front when
   other machines use it.
-- **Headers.** Send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. If your
-  host cannot, a service worker adds them after the first load.
+- **Headers.** Send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Also send
+  the `Content-Security-Policy` from `deploy/nginx.conf`, which stops the engines from reaching other servers. If your
+  host cannot, a service worker adds all three after the first load.
 
 Allow for large files: the LibreOffice engine is 247 MB, or about 80 MB compressed. Browsers download an engine only
 when a conversion needs it, and keep it afterwards.

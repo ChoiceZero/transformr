@@ -4,19 +4,30 @@
 //   APP=release/linux-unpacked/transformr node …   the packaged desktop app
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { zipSync } from 'fflate'
 import { _electron, chromium } from 'playwright-core'
 
 const { URL: url, APP: executablePath } = process.env
 let close
 const pages = []
 const outside = []
+const site = (address) => new URL(address).protocol + new URL(address).host
+const monitor = (page, home) => {
+  page.setDefaultTimeout(120_000)
+  page.on('pageerror', (e) => console.error('page error:', e.message))
+  page.on('request', (r) => /^(blob|data):/.test(r.url()) || site(r.url()) === site(home) || outside.push(r.url()))
+}
 
 if (executablePath) {
   const app = await _electron.launch({ executablePath, args: process.platform === 'linux' ? ['--no-sandbox'] : [] })
   // Electron asks where to save each download. Pick a place instead.
   await app.evaluate(({ session, app }) =>
     session.defaultSession.on('will-download', (_, item) => item.setSavePath(`${app.getPath('temp')}/${Date.now()}-${item.getFilename()}`)))
-  pages.push(await app.firstWindow())
+  const page = await app.firstWindow()
+  monitor(page, 'app://transformr')
+  // The window opened before anyone was watching, so watch it start again.
+  await page.reload()
+  pages.push(page)
   close = () => app.close()
 } else {
   let target = url
@@ -29,17 +40,26 @@ if (executablePath) {
   const browser = await chromium.launch({ channel: 'chrome' })
   const open = async () => {
     const page = await browser.newPage()
+    monitor(page, target)
     await page.goto(target)
     return page
   }
   pages.push(...await Promise.all([open(), open(), open()]))
   close = async () => (await browser.close(), server?.httpServer.close())
 }
-for (const page of pages) {
-  page.setDefaultTimeout(120_000)
-  page.on('pageerror', (e) => console.error('page error:', e.message))
-  const origin = page.url().match(/^\w+:\/\/[^/]+/)[0]
-  page.on('request', (r) => /^(blob|data):/.test(r.url()) || r.url().startsWith(origin) || outside.push(r.url()))
+
+/** The page's policy does not cover its workers, and those hold the files. Theirs has to stop them as well. */
+async function checkWorkers(page) {
+  // LibreOffice's own threads sleep until it wakes them, so they cannot answer.
+  const workers = page.workers().filter((worker) => !worker.url().includes('soffice'))
+  assert.ok(workers.length, 'engines run in workers')
+  for (const worker of workers) {
+    const blocked = await worker.evaluate(() => new Promise((resolve) => {
+      addEventListener('securitypolicyviolation', () => resolve(true))
+      fetch('https://example.invalid/').catch(() => setTimeout(resolve, 1000, false))
+    }))
+    assert.ok(blocked, `${worker.url()} may not reach other servers`)
+  }
 }
 
 /** Adds a file, picks a format, converts, and returns the result's bytes. */
@@ -109,8 +129,14 @@ const flows = {
   async images(convert) {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="40" height="40" fill="#36c"/><circle cx="60" cy="20" r="15"/></svg>'
     assert.match((await convert('logo.svg', svg, 'dxf')).toString(), /POLYLINE[\s\S]*EOF/)
+    const strokes = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><defs><path id="a" d="M0 0L24 0m0 .1 24 0"/></defs><use href="#a" x="5"/><use href="#a" y="10"/></svg>'
+    const dxf = (await convert('strokes.svg', strokes, 'dxf')).toString()
+    assert.equal(dxf.match(/POLYLINE/g).length, 4, 'two strokes, used twice')
+    assert.match(dxf, /VERTEX\n8\n0\n10\n53\.0000\n20\n39\.9000/, 'the first copy ends at 53, 0.1')
+    const square = await convert('logo.svg', svg, 'png', { Width: '200', Height: '200' })
+    assert.deepEqual([square.readUInt32BE(16), square.readUInt32BE(20)], [200, 200], 'requested size')
     const png = await convert('logo.svg', svg, 'png', { Width: '200' })
-    assert.equal(png.readUInt32BE(16), 200, 'requested width')
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [200, 100], 'requested width')
     assert.equal((await convert('logo.png', png, 'webp')).toString('latin1', 8, 12), 'WEBP')
     starts(await convert('logo.png', png, 'jpg', { Rotate: '90', Grayscale: true }), '\xff\xd8\xff')
     assert.match((await convert('logo.png', png, 'svg')).toString(), /<path/)
@@ -130,6 +156,9 @@ const flows = {
     const seven = await convert('book.zip', book, '7z')
     starts(seven, '7z\xbc\xaf')
     starts(await convert('book.7z', seven, 'tgz'), '\x1f\x8b')
+    starts(await convert('result.7z', seven, 'zip'), 'PK')
+    const nested = zipSync({ 'payload.tar': await convert('book.7z', seven, 'tar') })
+    assert.match((await convert('nested.zip', nested, 'tar')).toString('latin1'), /payload\.tar/)
   },
   async fonts(convert) {
     const woff2 = await readFile('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')
@@ -137,6 +166,34 @@ const flows = {
     assert.equal(ttf.readUInt32BE(0), 0x10000)
     starts(await convert('inter.ttf', ttf, 'woff'), 'wOFF')
     starts(await convert('inter.ttf', ttf, 'otf'), 'OTTO')
+  },
+  async changes(convert, page) {
+    const row = page.locator('li').last()
+    const choose = async (to) => {
+      await row.locator('.file .outline').click()
+      await page.getByPlaceholder('Search formats').fill(to)
+      await page.keyboard.press('Enter')
+    }
+    // Settings the new format does not have are dropped, and the others stay.
+    await page.locator('input[type=file]').setInputFiles({ name: 'clip.gif', mimeType: '', buffer: Buffer.from('GIF89a') })
+    await choose('mp4')
+    await row.getByRole('button', { name: 'Options' }).click()
+    await row.getByLabel('Codec').selectOption('mpeg4')
+    await row.getByLabel('Quality').selectOption('high')
+    await choose('webm')
+    assert.equal(await row.getByLabel('Codec').inputValue(), '')
+    assert.equal(await row.getByLabel('Quality').inputValue(), 'high')
+    await page.getByRole('button', { name: 'Clear' }).click()
+
+    // Stopping while text recognition loads leaves nothing behind that blocks the next file.
+    const png = await convert('page.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><text y="60" font-size="50">Harbour</text></svg>', 'png')
+    await page.locator('input[type=file]').setInputFiles({ name: 'page.png', mimeType: '', buffer: png })
+    await choose('txt')
+    await page.getByRole('button', { name: 'Convert', exact: true }).click()
+    await row.getByText('Loading text recognition').waitFor()
+    await page.getByRole('button', { name: 'Stop' }).click()
+    await page.getByRole('button', { name: 'Clear' }).click()
+    assert.match((await convert('page.png', png, 'txt')).toString(), /Harbour/)
   },
   async mistakes(convert, page) {
     await assert.rejects(convert('broken.docx', 'PK\x03\x04 cut off', 'odt'), /broken\.docx to odt/)
@@ -151,11 +208,12 @@ const flows = {
 try {
   const { documents, spreadsheets, mistakes, ...rest } = flows
   // LibreOffice needs a lot of memory, so everything that uses it shares one page.
-  const lanes = [[documents, spreadsheets, mistakes], [rest.images], [rest.audio, rest.archives, rest.fonts]]
+  const lanes = [[documents, spreadsheets, mistakes], [rest.images, rest.changes], [rest.audio, rest.archives, rest.fonts]]
   const queues = pages.length === 1 ? [lanes.flat()] : lanes
   await Promise.all(queues.map(async (queue, i) => {
     for (const flow of queue) await flow((...args) => convertIn(pages[i], ...args), pages[i])
   }))
+  await Promise.all(pages.map(checkWorkers))
   assert.deepEqual(outside, [], 'nothing was requested from another server')
   console.log('All conversions passed, with no request to another server.')
 } finally {

@@ -9,6 +9,7 @@ import officePthread from '../node_modules/@matbee/libreoffice-converter/wasm/so
 import ocrCore from '../node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url'
 import ocrWorker from '../node_modules/tesseract.js/dist/worker.min.js?url'
 import type { FFmpeg } from '@ffmpeg/ffmpeg'
+import type Tesseract from 'tesseract.js'
 import { ffmpegArgs } from './ffmpeg-args'
 import { baseName, route, type Engine, type Step } from './formats'
 import { fetchBlob, type Progress } from './load'
@@ -26,7 +27,15 @@ export function cancel() {
   running?.reject(new DOMException('Cancelled', 'AbortError'))
 }
 
-export async function convert(file: File, from: string, to: string, options: Options, progress: Progress): Promise<Doc[]> {
+/** Lets `cancel` settle this work at once, whatever its engine is doing. */
+const cancellable = <T,>(work: Promise<T>, stop: () => void) =>
+  new Promise<T>((resolve, reject) => {
+    running = { reject, stop }
+    work.then(resolve, reject)
+  }).finally(() => (running = undefined))
+
+/** Converts a file. `data` is the download: the result itself, or a ZIP when there are several. */
+export async function convert(file: File, from: string, to: string, options: Options, progress: Progress): Promise<{ docs: Doc[]; data: Blob }> {
   const steps = route(from, to, options.ocr)
   if (!steps) throw new Error(`${from.toUpperCase()} cannot become ${to.toUpperCase()}`)
   let docs: Doc[] = [{ name: file.name, data: file }]
@@ -35,13 +44,10 @@ export async function convert(file: File, from: string, to: string, options: Opt
       progress(message, ratio === undefined ? undefined : (i + Math.min(1, Math.max(0, ratio))) / steps.length)
     // The page range belongs to the source file, not to what later steps produce from it.
     const stepOptions = i ? { ...options, pages: undefined, password: undefined } : options
-    docs = await new Promise<Doc[]>((resolve, reject) => {
-      running = { reject, stop: () => stop(step.engine) }
-      runStep(step, docs, stepOptions, report).then(resolve, reject)
-    }).finally(() => (running = undefined))
+    docs = await cancellable(runStep(step, docs, stepOptions, report), () => stop(step.engine))
     if (!docs.length || docs.some((d) => !d.data.size)) throw new Error('The converter produced an empty file')
   }
-  return docs
+  return { docs, data: docs.length > 1 ? await cancellable(zip(docs), () => {}) : docs[0].data }
 }
 
 async function runStep(step: Step, docs: Doc[], options: Options, progress: Progress): Promise<Doc[]> {
@@ -210,12 +216,15 @@ const languageData = import.meta.glob<string>('../node_modules/@tesseract.js-dat
 })
 let stopOcr = () => {}
 async function ocr(docs: Doc[], to: string, options: Options, progress: Progress): Promise<Doc[]> {
+  let cancelled = false
+  let reader: Tesseract.Worker | undefined
+  stopOcr = () => ((cancelled = true), void reader?.terminate())
   const { default: Tesseract } = await import('tesseract.js')
   const code = options.language || 'eng'
   const url = Object.entries(languageData).find(([path]) => path.includes(`/${code}/`))![1]
   progress('Loading text recognition')
   let page = 0
-  const reader = await Tesseract.createWorker(code, 1, {
+  reader = await Tesseract.createWorker(code, 1, {
     langPath: absolute(url).replace(/\/[^/]*$/, ''),
     workerPath: absolute(ocrWorker),
     corePath: absolute(ocrCore),
@@ -224,8 +233,9 @@ async function ocr(docs: Doc[], to: string, options: Options, progress: Progress
     logger: (m) => m.status === 'recognizing text' &&
       progress(`Reading page ${page + 1} of ${docs.length}`, (page + m.progress) / docs.length),
   })
-  stopOcr = () => void reader.terminate()
   try {
+    // Stopped while loading: go no further, or the merge below would get in the way of the next conversion.
+    if (cancelled) throw new DOMException('Cancelled', 'AbortError')
     const texts: string[] = []
     const pdfs: Doc[] = []
     for (; page < docs.length; page++) {
@@ -251,9 +261,11 @@ async function renderSvg(doc: Doc, _step: Step, options: Options, progress: Prog
     await image.decode().catch(() => { throw new Error('This SVG could not be read') })
     const [width, height] = [image.naturalWidth || 512, image.naturalHeight || 512]
     // Vectors scale cleanly, so render at the requested size instead of enlarging pixels later.
-    const wanted = Math.max((Number(options.width) || 0) / width, (Number(options.height) || 0) / height)
-    const scale = Math.min(wanted || Math.max(1, 1024 / Math.max(width, height)), 8192 / Math.max(width, height))
-    const canvas = new OffscreenCanvas(Math.round(width * scale), Math.round(height * scale))
+    const [wantedWidth, wantedHeight] = [Number(options.width) || 0, Number(options.height) || 0]
+    const scale = wantedWidth / width || wantedHeight / height || Math.max(1, 1024 / Math.max(width, height))
+    const size = [wantedWidth || width * scale, wantedHeight || height * scale]
+    const fit = Math.min(1, 8192 / Math.max(...size))
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(size[0] * fit)), Math.max(1, Math.round(size[1] * fit)))
     canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
     return rename(doc, 'png', await canvas.convertToBlob())
   } finally {

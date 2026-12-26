@@ -1,4 +1,5 @@
 import { LANGUAGES } from './convert'
+import { LOSSY } from './ffmpeg-args'
 import { canOcr, CATEGORIES, route } from './formats'
 import type { Options } from './types'
 
@@ -14,6 +15,11 @@ const time = (key: 'start' | 'end', label: string, placeholder: string): Field =
 
 const ROTATE = select('rotate', 'Rotate', 'None', ['90', '90° right'], ['180', '180°'], ['270', '90° left'])
 const FLIP = select('flip', 'Flip', 'None', ['horizontal', 'Horizontal'], ['vertical', 'Vertical'])
+
+// These encoders reject every other rate.
+const RATES: Record<string, string[]> = {
+  opus: ['48000', '16000'], ac3: ['48000', '44100'], ra: ['48000', '44100'],
+}
 
 /** The settings that make a difference for this conversion. */
 export function fieldsFor(from: string, to: string, options: Options): Field[] {
@@ -34,12 +40,16 @@ export function fieldsFor(from: string, to: string, options: Options): Field[] {
         select('fps', 'Frame rate', 'Original', ...same('60', '30', '25', '24', '15', '10')),
         ROTATE, FLIP,
       )
-    } else
-      fields.push(
+    } else {
+      if (LOSSY.includes(to)) fields.push(
         select('bitrate', 'Bitrate', 'Automatic', ...['320', '256', '192', '128', '96', '64'].map((v) => [v, `${v} kbps`] as [string, string])),
-        select('sampleRate', 'Sample rate', 'Original', ...same('48000', '44100', '22050', '16000')),
+      )
+      // Asterisk's SLN is always 8 kHz mono.
+      if (to !== 'sln') fields.push(
+        select('sampleRate', 'Sample rate', 'Original', ...same(...(RATES[to] ?? ['48000', '44100', '22050', '16000']))),
         select('channels', 'Channels', 'Original', ['1', 'Mono'], ['2', 'Stereo']),
       )
+    }
     fields.push(time('start', 'Start at', '0:00'), time('end', 'End at', '1:30'))
     if (!audio && !['gif', 'apng'].includes(to)) fields.push({ key: 'mute', label: 'Remove sound', type: 'toggle' })
   }
@@ -66,6 +76,13 @@ export function fieldsFor(from: string, to: string, options: Options): Field[] {
   if (engines.has('sevenzip') || (engines.has('mupdf') && from === 'pdf') || engines.has('office'))
     fields.push({ key: 'password', label: 'File password', type: 'password', placeholder: 'If it has one' })
   return fields
+}
+
+/** The chosen settings that still apply after the output format changed. */
+export function keepValid(from: string, to: string, options: Options): Options {
+  const valid = fieldsFor(from, to, options).filter(({ key, ...field }) =>
+    options[key] && (field.type !== 'select' || field.choices.some(([value]) => value === options[key])))
+  return Object.fromEntries(valid.map(({ key }) => [key, options[key]]))
 }
 
 export function OptionsPanel({ id, from, to, options, onChange }: {

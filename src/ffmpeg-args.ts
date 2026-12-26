@@ -8,7 +8,7 @@ const AUDIO: Record<string, string> = {
   dts: '-c:a dca -strict -2', ra: '-c:a ac3 -f rm', sln: '-ar 8000 -ac 1 -f s16le', ircam: '-c:a pcm_s16le -f ircam',
 }
 // Formats whose encoders accept a bitrate.
-const LOSSY = ['mp3', 'ogg', 'oga', 'opus', 'aac', 'm4a', 'm4r', 'wma', 'ac3', 'mp2', 'ra']
+export const LOSSY = ['mp3', 'ogg', 'oga', 'opus', 'aac', 'm4a', 'm4r', 'wma', 'ac3', 'mp2', 'ra']
 
 const H264 = ['mp4', 'mov', 'mkv', 'm4v', 'f4v', 'flv', 'ts', 'mts', 'm2ts', '3gp', '3g2']
 const FORMAT: Record<string, string> = {

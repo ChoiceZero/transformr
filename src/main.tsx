@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { cancel, convert, zip } from './convert'
 import { baseName, canRead, canWrite, CATEGORIES, categoryOf, extension, targets } from './formats'
 import { Icon } from './icons'
-import { fieldsFor, OptionsPanel } from './options'
+import { fieldsFor, keepValid, OptionsPanel } from './options'
 import type { Doc, Options } from './types'
 
 type Item = {
@@ -82,7 +82,7 @@ function App() {
       if ((picking !== 'all' && picking !== i.id) || !targets(i.from).includes(to)) return i
       localStorage.setItem(`to:${categoryOf(i.from)}`, to)
       forget(i)
-      return { ...i, to, status: 'ready', results: undefined, message: undefined }
+      return { ...i, to, options: keepValid(i.from, to, i.options), status: 'ready', results: undefined, message: undefined }
     }
     setItems((all) => all.map(change))
     setPicking(null)
@@ -94,9 +94,11 @@ function App() {
     if (!next) return
     const { id, file, from, to, options } = next
     update(id, { status: 'working', message: 'Starting', ratio: undefined })
-    convert(file, from, to, options, (message, ratio) => update(id, { message, ratio }))
-      .then(async (docs) => {
-        const data = docs.length > 1 ? await zip(docs) : docs[0].data
+    // An engine that is still loading after Stop must not write on the row.
+    const report = (message: string, ratio?: number) =>
+      setItems((all) => all.map((i) => (i.id === id && i.status === 'working' ? { ...i, message, ratio } : i)))
+    convert(file, from, to, options, report)
+      .then(({ docs, data }) => {
         const name = docs.length > 1 ? `${baseName(file.name)}-${to}.zip` : docs[0].name
         update(id, {
           status: 'done',

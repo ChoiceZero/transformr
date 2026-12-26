@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { ffmpegArgs } from '../src/ffmpeg-args.ts'
 import { canRead, canWrite, CATEGORIES, extension, route, targets } from '../src/formats.ts'
 import { pageList } from '../src/pages.ts'
-import { parseCsv } from '../src/text.ts'
+import { decode, parseCsv } from '../src/text.ts'
 
 const engines = (from: string, to: string, ocr = false) => route(from, to, ocr)?.map((s) => `${s.engine}:${s.to}`).join(' ')
 
@@ -64,4 +64,17 @@ test('CSV', () => {
   assert.deepEqual(parseCsv('a;b\n1,5;"two\nlines"'), [['a', 'b'], ['1,5', 'two\nlines']])
   assert.deepEqual(parseCsv('a,\n,b\n'), [['a', ''], ['', 'b']])
   assert.deepEqual(parseCsv(''), [])
+  assert.deepEqual(parseCsv('"Last, First, Middle";Age\n"Doe, Jane, Q";42'), [['Last, First, Middle', 'Age'], ['Doe, Jane, Q', '42']])
+  assert.deepEqual(parseCsv('5" pipe;x\n6" pipe;y'), [['5" pipe', 'x'], ['6" pipe', 'y']])
+  assert.deepEqual(parseCsv('a,b\n,'), [['a', 'b'], ['', '']])
+  assert.deepEqual(parseCsv('a,b\n,\n'), [['a', 'b'], ['', '']])
+})
+
+test('text encodings', async () => {
+  const text = 'a,b\n1,é'
+  const little = Buffer.from(`\ufeff${text}`, 'utf16le')
+  assert.equal(await decode(new Blob([little])), text)
+  assert.equal(await decode(new Blob([Buffer.from(little).swap16()])), text)
+  assert.equal(await decode(new Blob([text])), text)
+  assert.equal(await decode(new Blob([Buffer.from(text, 'latin1')])), text)
 })

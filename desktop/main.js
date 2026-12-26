@@ -41,6 +41,8 @@ app.whenReady().then(() => {
     const headers = new Headers(file.headers)
     headers.set('Cross-Origin-Opener-Policy', 'same-origin')
     headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
+    // Workers do not inherit the policy in index.html. This keeps them from reaching other servers too. The font engine needs eval.
+    headers.set('Content-Security-Policy', "default-src 'self' blob: data: 'unsafe-inline' 'unsafe-eval'")
     return new Response(file.body, { headers })
   })
   createWindow()

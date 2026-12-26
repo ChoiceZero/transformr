@@ -250,8 +250,9 @@ const sevenzip: Run = async (doc, from, to, options, progress) => {
   FS.chdir('/out')
   run('x', `/in/${files('/in')[0]}`, '-y', password)
   // Compressed tarballs unpack to a single .tar, which is itself an archive.
+  // In other archives a lone .tar is the user's own file.
   const [only, ...others] = files('/out')
-  if (only?.endsWith('.tar') && !others.length) {
+  if (/^t(?!ar$)|^(gz|bz2|xz|lzma|zst|z)$/.test(from) && only?.endsWith('.tar') && !others.length) {
     FS.rename(`/out/${only}`, '/in/inner.tar')
     run('x', '/in/inner.tar', '-y')
     FS.unlink('/in/inner.tar')
@@ -268,15 +269,17 @@ const sevenzip: Run = async (doc, from, to, options, progress) => {
   progress('Packing archive')
   const compressor = { tgz: 'gzip', tbz2: 'bzip2', txz: 'xz', 'tar.7z': '7z' }[to]
   const type = compressor ? 'tar' : to === 'jar' ? 'zip' : to
-  run('a', `-t${type}`, '/in/result', '.', '-y')
-  let result = files('/in').find((f) => f.startsWith('result'))
-  if (result && compressor) {
-    FS.rename(`/in/${result}`, `/in/${baseName(doc.name)}.tar`)
-    run('a', `-t${compressor}`, '/in/packed', `/in/${baseName(doc.name)}.tar`, '-y')
-    result = files('/in').find((f) => f.startsWith('packed'))
+  // 7-Zip picks the extension, so the result gets a folder of its own.
+  FS.mkdir('/packed')
+  run('a', `-t${type}`, '/packed/result', '.', '-y')
+  if (compressor && files('/packed').length) {
+    const tar = `/in/${baseName(doc.name)}.tar`
+    FS.rename(`/packed/${files('/packed')[0]}`, tar)
+    run('a', `-t${compressor}`, '/packed/result', tar, '-y')
   }
+  const [result] = files('/packed')
   if (!result) throw new Error(log.find((l) => /error/i.test(l)) ?? 'The archive could not be written')
-  return [output(doc, to, FS.readFile(`/in/${result}`) as Uint8Array<ArrayBuffer>)]
+  return [output(doc, to, FS.readFile(`/packed/${result}`) as Uint8Array<ArrayBuffer>)]
 }
 
 const isCff = (font: ArrayBuffer) => new DataView(font).getUint32(0) === 0x4f54544f // "OTTO"
