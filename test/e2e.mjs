@@ -1,0 +1,164 @@
+// Converts real files through the real interface, with every engine, and checks what comes out.
+//   node test/e2e.mjs                     the build in dist/, in Chrome
+//   URL=http://localhost:8080 node …      a running server
+//   APP=release/linux-unpacked/transformr node …   the packaged desktop app
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { _electron, chromium } from 'playwright-core'
+
+const { URL: url, APP: executablePath } = process.env
+let close
+const pages = []
+const outside = []
+
+if (executablePath) {
+  const app = await _electron.launch({ executablePath, args: process.platform === 'linux' ? ['--no-sandbox'] : [] })
+  // Electron asks where to save each download. Pick a place instead.
+  await app.evaluate(({ session, app }) =>
+    session.defaultSession.on('will-download', (_, item) => item.setSavePath(`${app.getPath('temp')}/${Date.now()}-${item.getFilename()}`)))
+  pages.push(await app.firstWindow())
+  close = () => app.close()
+} else {
+  let target = url
+  let server
+  if (!target) {
+    const { preview } = await import('vite')
+    server = await preview({ preview: { port: 0 } })
+    target = server.resolvedUrls.local[0]
+  }
+  const browser = await chromium.launch({ channel: 'chrome' })
+  const open = async () => {
+    const page = await browser.newPage()
+    await page.goto(target)
+    return page
+  }
+  pages.push(...await Promise.all([open(), open(), open()]))
+  close = async () => (await browser.close(), server?.httpServer.close())
+}
+for (const page of pages) {
+  page.setDefaultTimeout(120_000)
+  page.on('pageerror', (e) => console.error('page error:', e.message))
+  const origin = page.url().match(/^\w+:\/\/[^/]+/)[0]
+  page.on('request', (r) => /^(blob|data):/.test(r.url()) || r.url().startsWith(origin) || outside.push(r.url()))
+}
+
+/** Adds a file, picks a format, converts, and returns the result's bytes. */
+async function convertIn(page, name, data, to, options = {}) {
+  const started = Date.now()
+  await page.locator('input[type=file]').setInputFiles({ name, mimeType: '', buffer: Buffer.from(data) })
+  const row = page.locator('li').last()
+  await row.locator('.file .outline').click()
+  await page.getByPlaceholder('Search formats').fill(to)
+  await page.keyboard.press('Enter')
+  if (Object.keys(options).length) await row.getByRole('button', { name: 'Options' }).click()
+  for (const [label, value] of Object.entries(options)) {
+    const field = row.getByLabel(label, { exact: true })
+    if (value === true) await field.check()
+    else if ((await field.evaluate((el) => el.tagName)) === 'SELECT') await field.selectOption(value)
+    else await field.fill(value)
+  }
+  await page.getByRole('button', { name: 'Convert', exact: true }).click()
+  await row.locator('a.primary, .name small:has-text(" ")').first().waitFor()
+  await page.waitForFunction(() => !document.querySelector('li.working, li.queued'))
+  if ((await row.getAttribute('class')) !== 'done') throw new Error(`${name} to ${to}: ${await row.locator('small').textContent()}`)
+  // Read the blob in the page: the same bytes a click on Download saves.
+  const base64 = await row.locator('a.primary').evaluate(async (a) => {
+    const bytes = new Uint8Array(await (await fetch(a.href)).arrayBuffer())
+    return bytes.toBase64()
+  })
+  await page.getByRole('button', { name: 'Clear' }).click()
+  const out = Buffer.from(base64, 'base64')
+  console.log(`ok  ${name} to ${to}, ${out.length} bytes, ${Date.now() - started} ms`)
+  return out
+}
+const starts = (data, magic, what) => assert.equal(data.subarray(0, magic.length).toString('latin1'), magic, what)
+
+function tone() {
+  const samples = 16000
+  const wav = Buffer.alloc(44 + samples * 2)
+  wav.write('RIFF'), wav.writeUInt32LE(36 + samples * 2, 4), wav.write('WAVEfmt ', 8), wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20), wav.writeUInt16LE(1, 22), wav.writeUInt32LE(16000, 24), wav.writeUInt32LE(32000, 28)
+  wav.writeUInt16LE(2, 32), wav.writeUInt16LE(16, 34), wav.write('data', 36), wav.writeUInt32LE(samples * 2, 40)
+  for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.sin(i / 6) * 12000, 44 + i * 2)
+  return wav
+}
+
+const flows = {
+  async documents(convert) {
+    // Markdown to Word, to PDF, to a picture, and back to text by reading the picture.
+    const docx = await convert('note.md', '# Quarterly report\n\nThe harbour was quiet on Monday morning.\n', 'docx')
+    starts(docx, 'PK')
+    const pdf = await convert('note.docx', docx, 'pdf')
+    starts(pdf, '%PDF')
+    assert.match((await convert('note.pdf', pdf, 'txt')).toString(), /harbour was quiet/)
+    assert.match((await convert('note.pdf', pdf, 'html')).toString(), /<h\d>.*Quarterly report/)
+    const png = await convert('note.pdf', pdf, 'png', { Resolution: '300' })
+    starts(png, '\x89PNG')
+    assert.match((await convert('note.png', png, 'txt')).toString(), /harbour was quiet/)
+    const searchable = await convert('scan.pdf', pdf, 'pdf', { 'Read text from images': true })
+    assert.match((await convert('scan.pdf', searchable, 'txt')).toString(), /harbour was quiet/)
+    starts(await convert('note.docx', docx, 'epub'), 'PK')
+  },
+  async spreadsheets(convert) {
+    const csv = 'Item,Price\nTea,3\n"Coffee, black",4.5\n'
+    const xls = await convert('prices.csv', csv, 'xls')
+    starts(xls, '\xd0\xcf\x11\xe0')
+    assert.match((await convert('prices.csv', 'Item;Price\nTea;3\n', 'md')).toString(), /Tea\s+3/)
+    assert.equal((await convert('prices.xls', xls, 'csv')).toString().trim(), csv.trim())
+  },
+  async images(convert) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="40" height="40" fill="#36c"/><circle cx="60" cy="20" r="15"/></svg>'
+    assert.match((await convert('logo.svg', svg, 'dxf')).toString(), /POLYLINE[\s\S]*EOF/)
+    const png = await convert('logo.svg', svg, 'png', { Width: '200' })
+    assert.equal(png.readUInt32BE(16), 200, 'requested width')
+    assert.equal((await convert('logo.png', png, 'webp')).toString('latin1', 8, 12), 'WEBP')
+    starts(await convert('logo.png', png, 'jpg', { Rotate: '90', Grayscale: true }), '\xff\xd8\xff')
+    assert.match((await convert('logo.png', png, 'svg')).toString(), /<path/)
+    const gif = await convert('logo.png', png, 'gif')
+    starts(gif, 'GIF8')
+    const mp4 = await convert('logo.gif', gif, 'mp4')
+    assert.equal(mp4.toString('latin1', 4, 8), 'ftyp')
+    starts(await convert('logo.mp4', mp4, 'webm', { Rotate: '180' }), '\x1aE\xdf\xa3')
+  },
+  async audio(convert) {
+    const flac = await convert('tone.wav', tone(), 'flac')
+    starts(flac, 'fLaC')
+    starts(await convert('tone.flac', flac, 'mp3', { Bitrate: '64' }), 'ID3')
+  },
+  async archives(convert) {
+    const book = await convert('book.txt', 'A short story.', 'epub')
+    const seven = await convert('book.zip', book, '7z')
+    starts(seven, '7z\xbc\xaf')
+    starts(await convert('book.7z', seven, 'tgz'), '\x1f\x8b')
+  },
+  async fonts(convert) {
+    const woff2 = await readFile('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')
+    const ttf = await convert('inter.woff2', woff2, 'ttf')
+    assert.equal(ttf.readUInt32BE(0), 0x10000)
+    starts(await convert('inter.ttf', ttf, 'woff'), 'wOFF')
+    starts(await convert('inter.ttf', ttf, 'otf'), 'OTTO')
+  },
+  async mistakes(convert, page) {
+    await assert.rejects(convert('broken.docx', 'PK\x03\x04 cut off', 'odt'), /broken\.docx to odt/)
+    await page.getByRole('button', { name: 'Clear' }).click()
+    await assert.rejects(convert('broken.png', 'not a picture', 'jpg'), /broken\.png to jpg/)
+    await page.getByRole('button', { name: 'Clear' }).click()
+    // Engines recover after a failure.
+    starts(await convert('fine.txt', 'Still working', 'pdf'), '%PDF')
+  },
+}
+
+try {
+  const { documents, spreadsheets, mistakes, ...rest } = flows
+  // LibreOffice needs a lot of memory, so everything that uses it shares one page.
+  const lanes = [[documents, spreadsheets, mistakes], [rest.images], [rest.audio, rest.archives, rest.fonts]]
+  const queues = pages.length === 1 ? [lanes.flat()] : lanes
+  await Promise.all(queues.map(async (queue, i) => {
+    for (const flow of queue) await flow((...args) => convertIn(pages[i], ...args), pages[i])
+  }))
+  assert.deepEqual(outside, [], 'nothing was requested from another server')
+  console.log('All conversions passed, with no request to another server.')
+} finally {
+  await close()
+}
+process.exit(0)

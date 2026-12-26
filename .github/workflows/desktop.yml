@@ -1,0 +1,85 @@
+name: Desktop
+
+# macOS and Windows runners are slow and billed at a multiple, so this only runs when the desktop app changes,
+# on demand, and for releases. Push a tag such as v1.0.0 to publish one.
+on:
+  pull_request:
+    paths: [desktop/**, package.json, package-lock.json, .github/workflows/desktop.yml]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, app: release/linux-unpacked/transformr }
+          - { os: windows-latest, app: release/win-unpacked/Transformr.exe }
+          - { os: macos-latest, app: release/mac-arm64/Transformr.app/Contents/MacOS/Transformr }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
+      - run: npm run build
+      - run: npm run package
+        env:
+          # Builds are unsigned until signing certificates are added.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Convert files in the packaged app
+        shell: bash
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/e2e.mjs
+        env:
+          APP: ${{ matrix.app }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: transformr-${{ runner.os }}
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.exe
+            release/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" release/* --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Publish the server image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker build --tag "$image:latest" --tag "$image:${GITHUB_REF_NAME#v}" .
+          docker push --all-tags "$image"

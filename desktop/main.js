@@ -1,0 +1,50 @@
+// Desktop shell: the same web build, served to a window from the app's own files.
+import { app, BrowserWindow, net, protocol, shell } from 'electron'
+import { join, normalize, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const root = join(import.meta.dirname, '..', 'dist')
+const origin = 'app://transformr'
+
+// A real origin, unlike file://, so workers, WASM streaming and SharedArrayBuffer behave as on the web.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+])
+
+function createWindow() {
+  const window = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 380,
+    minHeight: 480,
+    title: 'Transformr',
+    icon: join(root, 'icon-512.png'),
+    autoHideMenuBar: true,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  window.webContents.on('will-navigate', (event) => {
+    if (!event.url.startsWith(origin)) event.preventDefault()
+  })
+  window.loadURL(`${origin}/index.html`)
+}
+
+app.whenReady().then(() => {
+  protocol.handle('app', async (request) => {
+    const path = normalize(join(root, decodeURIComponent(new URL(request.url).pathname)))
+    if (!path.startsWith(root + sep)) return new Response(null, { status: 404 })
+    const file = await net.fetch(pathToFileURL(path).href).catch(() => null)
+    if (!file) return new Response(null, { status: 404 })
+    const headers = new Headers(file.headers)
+    headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+    headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
+    return new Response(file.body, { headers })
+  })
+  createWindow()
+  app.on('activate', () => BrowserWindow.getAllWindows().length || createWindow())
+})
+
+app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
