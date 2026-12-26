@@ -17,7 +17,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  draft:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   package:
+    needs: draft
+    # Pull requests skip the draft and still build.
+    if: ${{ !failure() && !cancelled() }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -47,17 +62,14 @@ jobs:
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/e2e.mjs
         env:
           APP: ${{ matrix.app }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: transformr-${{ runner.os }}
-          path: |
-            release/*.AppImage
-            release/*.deb
-            release/*.exe
-            release/*.dmg
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
+      # Straight to the release: workflow artifacts this large exhaust the account's storage quota.
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" release/*.{AppImage,deb,exe,dmg}
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   publish:
     if: startsWith(github.ref, 'refs/tags/')
@@ -65,16 +77,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    steps:
+      - run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  image:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
       packages: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          path: release
-          merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" release/* --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
       - name: Publish the server image
         env:
           GH_TOKEN: ${{ github.token }}
