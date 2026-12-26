@@ -307,7 +307,7 @@ async function kindleToHtml(doc: Doc, { from, to }: Step, _options: Options, pro
   const page = document.implementation.createHTMLDocument(book.metadata?.title || baseName(doc.name))
   page.body.innerHTML = parts.join('\n')
   // Kindles never run what a book contains, so a browser that opens the result must not either.
-  const head = `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`
+  const head = `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">`
   return rename(doc, to, `<!doctype html>\n${page.documentElement.outerHTML.replace('<head>', head)}`)
 }
 
