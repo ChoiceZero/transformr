@@ -187,7 +187,7 @@ function App() {
           <button class="ghost icon menu" aria-label="Open menu" onClick={() => setMenu(true)}><Icon node={Menu} /></button>
           <span>{items.length ? `${items.length} ${items.length === 1 ? 'file' : 'files'}` : 'New conversion'}</span>
           <span class="spacer" />
-          {done.length > 1 && <button class="outline" onClick={downloadAll}><Icon node={Download} size={14} />Download all</button>}
+          {done.length > 1 && <button class="outline" onClick={downloadAll}><Icon node={Download} />Download all</button>}
           {items.length > 0 && !busy && (
             <button class="ghost" onClick={() => (items.forEach(forget), setItems([]))}>Clear</button>
           )}
@@ -195,7 +195,7 @@ function App() {
 
         <div class="scroll">
           <div class="column">
-            {!items.length && <h1>{category ? `Convert ${TITLES[category]}` : 'What do you want to convert?'}</h1>}
+            {!items.length && <h1>{category ? `Convert ${TITLES[category]}` : 'Convert files without uploading them'}</h1>}
             <section class={dragging ? 'composer dragging' : 'composer'} aria-label="Files to convert">
               {items.length ? (
                 <ul>
@@ -229,12 +229,12 @@ function App() {
                 {usable.length > 1 && (
                   <button class="ghost" disabled={busy || !common.length} onClick={() => setPicking('all')}
                     title={common.length ? undefined : 'These files have no output format in common'}>
-                    {single ? `All to ${single.toUpperCase()}` : 'Convert all to'}<Icon node={ChevronDown} size={14} />
+                    {single ? <>All to <span class="format-name">{single}</span></> : 'Convert all to'}<Icon node={ChevronDown} />
                   </button>
                 )}
                 <span class="spacer" />
                 {busy
-                  ? <button class="send stop" aria-label="Stop" onClick={stop}><Icon node={Square} size={14} /></button>
+                  ? <button class="send stop" aria-label="Stop" onClick={stop}><Icon node={Square} /></button>
                   : <button class="send" aria-label="Convert" disabled={!pending.length} onClick={start}><Icon node={ArrowUp} /></button>}
               </div>
             </section>
@@ -274,19 +274,19 @@ function Row({ item, open, similar, onPick, onToggle, onRemove, onOptions, onSha
             {item.status === 'ready' && size(item.file.size)}
           </small>
         </div>
+        {item.results && (
+          <a class="primary" href={item.results.url} download={item.results.name}><Icon node={Download} />Download</a>
+        )}
         {canRead(item.from) && (
-          <button class="outline" disabled={active} onClick={onPick} aria-label={item.to ? `Output format: ${item.to}` : undefined}>
-            {item.to ? item.to.toUpperCase() : 'Choose format'}<Icon node={ChevronDown} size={14} />
+          <button class={item.to ? 'outline format-name' : 'outline'} disabled={active} onClick={onPick} aria-label={item.to ? `Output format: ${item.to}` : undefined}>
+            {item.to || 'Choose format'}<Icon node={ChevronDown} />
           </button>
         )}
-        {adjustable && (
+        {adjustable ? (
           <button class={changed ? 'ghost icon changed' : 'ghost icon'} disabled={active} aria-expanded={open} aria-label="Options" title="Options" onClick={onToggle}>
             <Icon node={SlidersHorizontal} />
           </button>
-        )}
-        {item.results && (
-          <a class="primary" href={item.results.url} download={item.results.name}><Icon node={Download} size={14} />Download</a>
-        )}
+        ) : <span class="icon" />}
         <button class="ghost icon" aria-label={`Remove ${item.file.name}`} title="Remove" onClick={onRemove}><Icon node={X} /></button>
       </div>
       {item.status === 'working' && (
@@ -356,7 +356,7 @@ function Formats({ category }: { category: string }) {
         ]
         return (
           <section key={name}>
-            <h2><Icon node={ICONS[name]} size={14} />{name}</h2>
+            <h2><Icon node={ICONS[name]} />{name}</h2>
             {category
               ? lists.filter(([, list]) => list.length).map(([label, list]) => (
                 <div class="list" key={label}><h3>{label}</h3><p>{list.map((f) => <code key={f}>{f}</code>)}</p></div>
