@@ -252,8 +252,9 @@ async function ocr(docs: Doc[], to: string, options: Options, progress: Progress
     if (to === 'pdf') {
       // From here on the work is in the shared worker, so that is what Stop has to end.
       stopOcr = () => stop('magick')
-      const [merged] = await background({ engine: 'merge', from: 'pdf', to }, pdfs, {}, progress)
-      return [rename({ ...merged, name }, to, merged.data)]
+      // Not awaited: a stopped merge never settles, and the reader below has to end either way.
+      return background({ engine: 'merge', from: 'pdf', to }, pdfs, {}, progress)
+        .then(([merged]) => [rename({ ...merged, name }, to, merged.data)])
     }
     if (!texts.join('').trim()) throw new Error('No text was found in this image')
     return [rename({ name, data: docs[0].data }, to, texts.join('\n\n'))]
