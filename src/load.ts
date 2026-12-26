@@ -25,18 +25,20 @@ async function download(url: string, label: string) {
   const res = await fetch(url)
   if (!res.ok || !res.body) throw new Error(`Could not load the ${label} engine (HTTP ${res.status})`)
   let last = 0
-  const counted = res.body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  await res.body.pipeTo(
+    new WritableStream<Uint8Array<ArrayBuffer>>({
+      write(chunk) {
         bytes += chunk.length
         if (Date.now() - last > 100) {
           last = Date.now()
           listeners.get(url)!(`Loading ${label} engine, ${(bytes / 1e6).toFixed(0)} MB`)
         }
-        controller.enqueue(chunk)
+        chunks.push(chunk)
       },
     }),
   )
   const type = url.split('?')[0].endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'
-  return new Response(counted, { headers: { 'Content-Type': type } }).blob()
+  // Not Response.blob(): Chromium writes those to disk and refuses large ones with less than about 4 GB free.
+  return new Blob(chunks, { type })
 }

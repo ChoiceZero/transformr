@@ -161,23 +161,28 @@ function startOffice(progress: Progress): NonNullable<typeof office> {
       sofficeWasm: URL.createObjectURL(wasm),
       sofficeData: URL.createObjectURL(data),
     }
-    // LibreOffice reports ready while a startup thread is still busy, and a document that arrives in that moment
-    // can freeze it for good. Letting it settle makes that rare. A tiny first document catches the rest: a healthy
-    // engine answers in about a second, and a frozen one is replaced.
-    for (let attempt = 1; ; attempt++) {
-      await officeCall(engine.worker, 'init', paths, progress)
+    // This LibreOffice build sometimes freezes for good, while it loads or on the first document that follows. A pause
+    // seems to help, and a tiny first document shows whether it works. A frozen engine is replaced, with more time
+    // on later attempts so that slow machines get there too.
+    const tryOut = async () => {
+      const { worker } = engine
+      await officeCall(worker, 'init', paths, progress)
       await new Promise((resolve) => setTimeout(resolve, 1000))
-      const probe = officeCall(engine.worker, 'convert',
+      await officeCall(worker, 'convert',
         { inputData: new TextEncoder().encode('ready'), inputExt: 'txt', outputFormat: 'txt' }, () => {})
-      const alive = await Promise.race([
-        probe.then(() => true),
-        new Promise<false>((resolve) => setTimeout(resolve, 4000 * 2 ** (attempt - 1), false)),
+      return true
+    }
+    // Seconds per attempt. A healthy start took up to 8 on two cores, so quick retries come first.
+    for (const limit of [10, 10, 20, 40, 60, 90]) {
+      const works = await Promise.race([
+        tryOut(),
+        new Promise<false>((resolve) => setTimeout(resolve, limit * 1000, false)),
       ])
-      if (alive || office !== engine) return
-      if (attempt === 4) throw new Error('LibreOffice did not start. Try again.')
+      if (works || office !== engine) return
       engine.worker.terminate()
       engine.worker = new Worker(officeWorker)
     }
+    throw new Error('LibreOffice did not start. Try again.')
   }
   const engine = { worker: new Worker(officeWorker), ready: Promise.resolve() }
   engine.ready = start()
