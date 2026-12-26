@@ -82,7 +82,7 @@ or as an installer, must give them the complete source code. **About** in the ap
 texts of every package in the build. If you change the app, point `repository` in `package.json` to your own source.
 
 The build collects those texts. `licenses/` holds the ones the engines' packages leave out, with links to the exact
-source of each engine. Updating an engine stops the build until its file there is updated too.
+source of each engine. Updating an engine that has a file there stops the build until that file is updated too.
 
 7-Zip's RAR code may not be used to develop a RAR (WinRAR) compatible archiver.
 

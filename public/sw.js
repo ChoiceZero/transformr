@@ -13,10 +13,12 @@ addEventListener('activate', (event) => event.waitUntil(clients.claim()))
 
 addEventListener('fetch', (event) => {
   const { request } = event
-  if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return
-  if (request.mode !== 'navigate') event.respondWith(file(request))
-  // The host may have other pages next to this one. Those are not ours to change or replace.
-  else if ([SHELL, `${SHELL}index.html`].includes(request.url.split(/[?#]/)[0])) event.respondWith(page(event))
+  // The host may have other apps next to this one. Their pages and data are not ours to change or store.
+  if (request.method !== 'GET' || !request.url.startsWith(SHELL)) return
+  const path = request.url.slice(SHELL.length).split(/[?#]/)[0]
+  if (request.mode === 'navigate') {
+    if (path === '' || path === 'index.html') event.respondWith(page(event))
+  } else if (/^(assets\/.+|icon[^/]*|manifest\.webmanifest|licenses\.json)$/.test(path)) event.respondWith(file(request))
 })
 
 async function page(event) {
