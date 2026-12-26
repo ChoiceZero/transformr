@@ -3,9 +3,12 @@
 //   URL=http://localhost:8080 node …      a running server
 //   APP=release/linux-unpacked/transformr node …   the packaged desktop app
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { zipSync } from 'fflate'
-import { _electron, chromium } from 'playwright-core'
+import { chromium } from 'playwright-core'
 
 const { URL: url, APP: executablePath } = process.env
 let close
@@ -18,17 +21,33 @@ const monitor = (page, home) => {
   page.on('request', (r) => /^(blob|data):/.test(r.url()) || site(r.url()) === site(home) || outside.push(r.url()))
 }
 
+/** Repeats an attempt until it gives a value, for up to a minute. */
+async function until(attempt) {
+  for (const end = Date.now() + 60_000; ; await new Promise((resolve) => setTimeout(resolve, 200))) {
+    const value = await attempt().catch(() => undefined)
+    if (value) return value
+    if (Date.now() > end) throw new Error('The app did not open its window')
+  }
+}
+
 if (executablePath) {
-  const app = await _electron.launch({ executablePath, args: process.platform === 'linux' ? ['--no-sandbox'] : [] })
-  // Electron asks where to save each download. Pick a place instead.
-  await app.evaluate(({ session, app }) =>
-    session.defaultSession.on('will-download', (_, item) => item.setSavePath(`${app.getPath('temp')}/${Date.now()}-${item.getFilename()}`)))
-  const page = await app.firstWindow()
+  // Playwright's own Electron launcher now and then hangs while the app is already up, so attach once its page has loaded.
+  const profile = await mkdtemp(join(tmpdir(), 'transformr-'))
+  const app = spawn(executablePath, ['--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { stdio: 'ignore' })
+  const endpoint = await until(async () => {
+    const [port] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')
+    const address = `http://127.0.0.1:${port}`
+    const targets = await (await fetch(`${address}/json`)).json()
+    return targets.some((target) => target.title === 'Transformr') && address
+  })
+  const browser = await chromium.connectOverCDP(endpoint)
+  const [page] = browser.contexts()[0].pages()
   monitor(page, 'app://transformr')
   // The window opened before anyone was watching, so watch it start again.
   await page.reload()
   pages.push(page)
-  close = () => app.close()
+  close = async () => (await browser.close(), app.kill())
 } else {
   let target = url
   let server
