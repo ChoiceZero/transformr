@@ -164,7 +164,9 @@ const flows = {
     starts(await convert('book.7z', seven, 'tgz'), '\x1f\x8b')
     starts(await convert('result.7z', seven, 'zip'), 'PK')
     const nested = zipSync({ 'payload.tar': await convert('book.7z', seven, 'tar') })
-    assert.match((await convert('nested.zip', nested, 'tar')).toString('latin1'), /payload\.tar/)
+    const tar = (await convert('nested.zip', nested, 'tar')).toString('latin1')
+    assert.equal(tar.slice(257, 262), 'ustar')
+    assert.match(tar, /payload\.tar/)
   },
   async fonts(convert) {
     const woff2 = await readFile('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')
@@ -198,6 +200,7 @@ const flows = {
     await page.getByRole('button', { name: 'Convert', exact: true }).click()
     await row.getByText('Loading text recognition').waitFor()
     await page.getByRole('button', { name: 'Stop' }).click()
+    await page.locator('li.ready').waitFor({ timeout: 2000 })
     await page.getByRole('button', { name: 'Clear' }).click()
     assert.match((await convert('page.png', png, 'txt')).toString(), /Harbour/)
   },

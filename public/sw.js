@@ -69,6 +69,7 @@ function isolate(response) {
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp')
   headers.set('Cross-Origin-Resource-Policy', 'same-origin')
   // Workers do not inherit the policy in index.html. This keeps them from reaching other servers too. The font engine needs eval.
-  headers.set('Content-Security-Policy', "default-src 'self' blob: data: 'unsafe-inline' 'unsafe-eval'")
+  // Added to the host's own policy, if it has one: browsers then apply both.
+  headers.append('Content-Security-Policy', "default-src 'self' blob: data: 'unsafe-inline' 'unsafe-eval'")
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }

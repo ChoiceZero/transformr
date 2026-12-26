@@ -369,13 +369,15 @@ function Formats({ category }: { category: string }) {
   )
 }
 
-render(<App />, document.getElementById('app')!)
+const start = () => render(<App />, document.getElementById('app')!)
 
 if (import.meta.env.PROD && location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {
-    // On hosts that cannot set headers, the service worker isolates the page from the second load on.
-    if (crossOriginIsolated || sessionStorage.isolated) return
+  const ready = navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready)
+  // On hosts that cannot set headers, the service worker isolates and protects the page from the second load on.
+  // Reload before showing anything, so no conversion starts without that.
+  if (crossOriginIsolated || sessionStorage.isolated) start()
+  else ready.then(() => {
     sessionStorage.isolated = '1'
     location.reload()
-  })
-}
+  }).catch(start)
+} else start()

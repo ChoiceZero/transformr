@@ -205,7 +205,9 @@ async function officeFile(doc: Doc, { from, to }: Step, options: Options, progre
     }, progress)
     return rename(doc, to, result)
   } catch (e) {
-    stop('office')
+    // After Stop, the next conversion may already have an engine of its own. Leave that one alone.
+    engine.worker.terminate()
+    if (office === engine) office = undefined
     throw e
   }
 }
