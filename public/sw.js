@@ -14,14 +14,16 @@ addEventListener('activate', (event) => event.waitUntil(clients.claim()))
 addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return
-  event.respondWith(request.mode === 'navigate' ? page(event) : file(request))
+  if (request.mode !== 'navigate') event.respondWith(file(request))
+  // The host may have other pages next to this one. Those are not ours to change or replace.
+  else if ([SHELL, `${SHELL}index.html`].includes(request.url.split(/[?#]/)[0])) event.respondWith(page(event))
 })
 
 async function page(event) {
   try {
     const response = await fetch(event.request)
-    // The host may have other pages next to this one. A full disk must not break the page itself.
-    if (new URL(event.request.url).pathname === new URL(SHELL).pathname) event.waitUntil(saveShell(response.clone()).catch(() => {}))
+    // A full disk must not break the page itself.
+    event.waitUntil(saveShell(response.clone()).catch(() => {}))
     return isolate(response)
   } catch (error) {
     const cached = await (await caches.open(CACHE)).match(SHELL)
