@@ -20,8 +20,8 @@ addEventListener('fetch', (event) => {
 async function page(event) {
   try {
     const response = await fetch(event.request)
-    // A full disk must not break the page itself.
-    event.waitUntil(saveShell(response.clone()).catch(() => {}))
+    // The host may have other pages next to this one. A full disk must not break the page itself.
+    if (new URL(event.request.url).pathname === new URL(SHELL).pathname) event.waitUntil(saveShell(response.clone()).catch(() => {}))
     return isolate(response)
   } catch (error) {
     const cached = await (await caches.open(CACHE)).match(SHELL)

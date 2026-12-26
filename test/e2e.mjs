@@ -229,7 +229,8 @@ const flows = {
     await page.locator('input[type=file]').setInputFiles({ name: 'page.png', mimeType: '', buffer: png })
     await choose('txt')
     // Clicked from inside the page: loading can be over before a click from out here arrives.
-    const stopped = page.evaluate(() => new Promise((resolve) => {
+    const stopped = page.evaluate(() => new Promise((resolve, reject) => {
+      setTimeout(reject, 300_000, new Error('Text recognition never started loading'))
       new MutationObserver((_, observer) => {
         if (!document.querySelector('li.working')?.textContent.includes('Loading text recognition')) return
         observer.disconnect()
