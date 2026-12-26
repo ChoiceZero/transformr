@@ -100,6 +100,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # The About page shows this version.
+      - run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
       - name: Build the server image
         run: docker build --tag "ghcr.io/${GITHUB_REPOSITORY,,}:latest" .
       - name: Convert files through this exact image

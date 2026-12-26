@@ -5,6 +5,8 @@
   "type": "module",
   "description": "Convert files on your own machine, without uploading them.",
   "author": "Transformr",
+  "license": "GPL-3.0-or-later",
+  "repository": "https://github.com/ChoiceZero/transformr",
   "main": "desktop/main.js",
   "scripts": {
     "dev": "vite",

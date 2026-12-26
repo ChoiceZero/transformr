@@ -83,7 +83,8 @@ nav { display: grid; gap: 2px; }
 .row { justify-content: flex-start; padding: 0 calc(0.5rem - 1px); color: var(--muted); }
 .row:hover { background: var(--accent); color: var(--fg); }
 .row[aria-current] { background: light-dark(#fff, #191a1d); border-color: var(--border); color: var(--fg); }
-.note { margin-top: auto; padding: 1.5rem 0.5rem 0; color: var(--muted); font-size: 0.75rem; text-wrap: pretty; }
+.about { margin-top: auto; }
+.note { padding: 0.5rem 0.5rem 0; color: var(--muted); font-size: 0.75rem; text-wrap: pretty; }
 .scrim, .menu { display: none; }
 
 main { display: flex; flex-direction: column; height: 100%; }
@@ -219,6 +220,18 @@ dialog form input:not([type='checkbox']) { height: 3rem; padding: 0; border: 0; 
 .format { padding: 0; font-family: var(--mono); font-size: 0.75rem; font-weight: 400; background: var(--accent); }
 .format:hover, .hit { border-color: var(--primary); }
 .format[aria-pressed='true'] { background: var(--primary); color: #fff; }
+dialog header { height: auto; padding: 1rem; }
+dialog header img { border-radius: 8px; }
+dialog header h2 { font-size: 1rem; font-weight: 500; }
+dialog header p { color: var(--muted); font-size: 0.75rem; font-weight: 400; user-select: all; }
+.license { color: var(--muted); }
+dialog a:not(.primary) { color: inherit; white-space: nowrap; text-underline-offset: 3px; }
+details { border-top: 1px solid var(--border); }
+summary { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.5rem 0; cursor: pointer; }
+summary:hover { color: var(--primary); }
+summary small { color: var(--muted); font-size: 0.75rem; }
+summary small:last-child { margin-left: auto; text-align: right; }
+details pre { margin: 0.5rem 0 1rem; color: var(--muted); font: 0.75rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .empty { padding: 1rem 0; color: var(--muted); text-align: center; }
 
 @media (max-width: 800px) {

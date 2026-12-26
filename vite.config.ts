@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { licenses } from './licenses/plugin.ts'
 
 // LibreOffice needs SharedArrayBuffer, which browsers only allow on isolated pages.
 const headers = {
@@ -6,9 +7,12 @@ const headers = {
   'Cross-Origin-Embedder-Policy': 'require-corp',
 }
 
+const { main, worker } = licenses()
+
 export default defineConfig({
+  plugins: [main],
   base: './',
-  worker: { format: 'es' },
+  worker: { format: 'es', plugins: worker },
   build: {
     target: 'esnext',
     assetsInlineLimit: 0,

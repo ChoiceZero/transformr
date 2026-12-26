@@ -206,6 +206,19 @@ const flows = {
     starts(await convert('inter.ttf', ttf, 'woff'), 'wOFF')
     starts(await convert('inter.ttf', ttf, 'otf'), 'OTTO')
   },
+  async about(_, page) {
+    await page.getByRole('button', { name: 'About' }).click()
+    for (const [name, text] of [
+      ['Transformr', 'GNU GENERAL PUBLIC LICENSE'], ['@ffmpeg/core', 'x264'], ['@imagemagick/magick-wasm', 'libheif'],
+      ['@matbee/libreoffice-converter', 'Mozilla Public License'], ['mupdf', 'AFFERO'], ['pandoc-wasm', 'jgm/pandoc'],
+      ['7z-wasm', 'unRAR'], ['tesseract.js-core', 'Leptonica'],
+    ]) {
+      const entry = page.locator('details', { has: page.locator('summary', { hasText: name }) }).first()
+      await entry.locator('summary').click()
+      assert.ok((await entry.locator('pre').textContent()).includes(text), `${name} shows its licence`)
+    }
+    await page.getByRole('button', { name: 'Close' }).click()
+  },
   async changes(convert, page) {
     const row = page.locator('li').last()
     const choose = async (to) => {
@@ -257,7 +270,7 @@ const flows = {
 try {
   const { documents, spreadsheets, mistakes, ...rest } = flows
   // LibreOffice needs a lot of memory, so everything that uses it shares one page.
-  const lanes = [[documents, spreadsheets, mistakes], [rest.images, rest.changes], [rest.audio, rest.archives, rest.fonts]]
+  const lanes = [[documents, spreadsheets, mistakes], [rest.images, rest.changes], [rest.about, rest.audio, rest.archives, rest.fonts]]
   const queues = pages.length === 1 ? [lanes.flat()] : lanes
   await Promise.all(queues.map(async (queue, i) => {
     for (const flow of queue) await flow((...args) => convertIn(pages[i], ...args), pages[i])

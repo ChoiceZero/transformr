@@ -1,12 +1,13 @@
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 import {
-  Archive, ArrowUp, BookOpen, Check, ChevronDown, Download, FileText, Image, LayoutGrid, Menu, Music, Plus,
+  Archive, ArrowUp, BookOpen, Check, ChevronDown, Download, FileText, Image, Info, LayoutGrid, Menu, Music, Plus,
   Presentation, Search, SlidersHorizontal, Square, Table, Type, Video, X, PenTool, CircleAlert,
   type IconNode,
 } from 'lucide'
 import { render } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { About } from './about'
 import { cancel, convert, zip } from './convert'
 import { baseName, canRead, canWrite, CATEGORIES, categoryOf, extension, targets } from './formats'
 import { Icon } from './icons'
@@ -51,6 +52,7 @@ function App() {
   const [open, setOpen] = useState<number | null>(null)
   const [dragging, setDragging] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [about, setAbout] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const busy = items.some((i) => i.status === 'working' || i.status === 'queued')
 
@@ -178,6 +180,7 @@ function App() {
             </button>
           ))}
         </nav>
+        <button class="row about" onClick={() => (setAbout(true), setMenu(false))}><Icon node={Info} />About</button>
         <p class="note">Conversions run on this device. Your files are never uploaded.</p>
       </aside>
       {menu && <button class="scrim" aria-label="Close menu" onClick={() => setMenu(false)} />}
@@ -246,6 +249,7 @@ function App() {
         </div>
       </main>
 
+      {about && <About onClose={() => setAbout(false)} />}
       {picking !== null && (
         <Picker formats={picked ? targets(picked.from) : common} current={picked ? picked.to : single}
           title={picked ? `Convert ${picked.file.name} to` : 'Convert all files to'} onChoose={choose} onClose={() => setPicking(null)} />

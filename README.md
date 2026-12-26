@@ -73,8 +73,18 @@ JPG goes through PDF, and a photo to Word goes through text recognition.
 | [fonteditor-core](https://github.com/kekee000/fonteditor-core), [opentype.js](https://github.com/opentypejs/opentype.js) | Fonts | MIT |
 | [ImageTracer](https://github.com/jankovican/imagetracerjs) | Pictures to outlines | Unlicense |
 
-MuPDF's AGPL applies to whoever offers this app to others, on a website or as an installer: they must be able to get
-its complete source code under compatible terms.
+## Licence
+
+Transformr is free software under the [GNU General Public License](LICENSE), version 3 or later.
+
+A built copy also contains the engines above. MuPDF is under the AGPL, so whoever offers a copy to others, on a website
+or as an installer, must give them the complete source code. **About** in the app links to it and shows the licence
+texts of every package in the build. If you change the app, point `repository` in `package.json` to your own source.
+
+The build collects those texts. `licenses/` holds the ones the engines' packages leave out, with links to the exact
+source of each engine. Updating an engine stops the build until its file there is updated too.
+
+7-Zip's RAR code may not be used to develop a RAR (WinRAR) compatible archiver.
 
 ## Limits
 
