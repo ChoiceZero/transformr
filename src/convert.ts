@@ -98,8 +98,11 @@ async function media(doc: Doc, { from, to }: Step, options: Options, progress: P
     await f.load({ coreURL: absolute(ffmpegCore), wasmURL })
     return f
   })()
-  ffmpeg.catch(() => (ffmpeg = undefined))
-  const f = await ffmpeg
+  const engine = ffmpeg
+  engine.catch(() => {
+    if (ffmpeg === engine) ffmpeg = undefined
+  })
+  const f = await engine
   const log: string[] = []
   const onLog = ({ message }: { message: string }) => void log.push(message)
   const onProgress = ({ progress: ratio }: { progress: number }) => progress('Converting media', ratio)
@@ -246,8 +249,12 @@ async function ocr(docs: Doc[], to: string, options: Options, progress: Progress
       else texts.push(data.text)
     }
     const name = docs[0].name.replace(docs.length > 1 ? /-\d+(?=\.png$)/ : /$^/, '')
-    if (to === 'pdf') return background({ engine: 'merge', from: 'pdf', to }, pdfs, {}, progress)
-      .then(([merged]) => [rename({ ...merged, name }, to, merged.data)])
+    if (to === 'pdf') {
+      // From here on the work is in the shared worker, so that is what Stop has to end.
+      stopOcr = () => stop('magick')
+      const [merged] = await background({ engine: 'merge', from: 'pdf', to }, pdfs, {}, progress)
+      return [rename({ ...merged, name }, to, merged.data)]
+    }
     if (!texts.join('').trim()) throw new Error('No text was found in this image')
     return [rename({ name, data: docs[0].data }, to, texts.join('\n\n'))]
   } finally {
