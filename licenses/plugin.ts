@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import type { Plugin } from 'vite'
 
 const here = import.meta.dirname
-const read = (...path: string[]) => readFileSync(join(...path), 'utf8').trim()
+// Git on Windows checks files out with CRLF.
+const read = (...path: string[]) => readFileSync(join(...path), 'utf8').replaceAll('\r\n', '\n').trim()
 
 // Where package.json is silent or names only the licence of the wrapper.
 const ACTUAL: Record<string, string> = {
