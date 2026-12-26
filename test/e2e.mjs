@@ -52,14 +52,20 @@ if (executablePath) {
 async function checkWorkers(page) {
   // LibreOffice's own threads sleep until it wakes them, so they cannot answer.
   const workers = page.workers().filter((worker) => !worker.url().includes('soffice'))
-  assert.ok(workers.length, 'engines run in workers')
+  let checked = 0
   for (const worker of workers) {
     const blocked = await worker.evaluate(() => new Promise((resolve) => {
       addEventListener('securitypolicyviolation', () => resolve(true))
       fetch('https://example.invalid/').catch(() => setTimeout(resolve, 1000, false))
-    }))
+    })).catch((error) => {
+      // The app replaces a LibreOffice that froze, and a worker that is gone cannot send anything.
+      if (page.workers().includes(worker)) throw error
+    })
+    if (blocked === undefined) continue
     assert.ok(blocked, `${worker.url()} may not reach other servers`)
+    checked++
   }
+  assert.ok(checked, 'at least one engine was checked')
 }
 
 /** Adds a file, picks a format, converts, and returns the result's bytes. */
