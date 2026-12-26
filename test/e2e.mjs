@@ -17,7 +17,8 @@ const pages = []
 const outside = []
 const site = (address) => new URL(address).protocol + new URL(address).host
 const monitor = (page, home) => {
-  page.setDefaultTimeout(120_000)
+  // Longer than the app itself keeps trying to start LibreOffice.
+  page.setDefaultTimeout(300_000)
   page.on('pageerror', (e) => console.error('page error:', e.message))
   page.on('request', (r) => /^(blob|data):/.test(r.url()) || site(r.url()) === site(home) || outside.push(r.url()))
 }
@@ -37,7 +38,7 @@ if (executablePath) {
   const app = spawn(executablePath, ['--remote-debugging-port=0', `--user-data-dir=${profile}`,
     ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { stdio: 'ignore' })
   // Whatever goes wrong below, the app must not stay open.
-  process.on('exit', () => app.kill())
+  process.on('exit', () => app.kill('SIGKILL'))
   const endpoint = await until(async () => {
     const [port] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')
     const address = `http://127.0.0.1:${port}`
@@ -53,7 +54,8 @@ if (executablePath) {
   close = async () => {
     const exited = once(app, 'exit')
     await browser.close()
-    app.kill()
+    // During a conversion the app would ask first, and nobody is there to answer.
+    app.kill('SIGKILL')
     await exited
     // Windows can hold on to files a moment longer. A leftover temporary folder is no reason to fail.
     await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
@@ -226,9 +228,17 @@ const flows = {
     const png = await convert('page.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><text y="60" font-size="50">Harbour</text></svg>', 'png')
     await page.locator('input[type=file]').setInputFiles({ name: 'page.png', mimeType: '', buffer: png })
     await choose('txt')
+    // Clicked from inside the page: loading can be over before a click from out here arrives.
+    const stopped = page.evaluate(() => new Promise((resolve) => {
+      new MutationObserver((_, observer) => {
+        if (!document.querySelector('li.working')?.textContent.includes('Loading text recognition')) return
+        observer.disconnect()
+        document.querySelector('button.stop').click()
+        resolve()
+      }).observe(document.body, { subtree: true, childList: true, characterData: true })
+    }))
     await page.getByRole('button', { name: 'Convert', exact: true }).click()
-    await row.getByText('Loading text recognition').waitFor()
-    await page.getByRole('button', { name: 'Stop' }).click()
+    await stopped
     await page.locator('li.ready').waitFor({ timeout: 2000 })
     await page.getByRole('button', { name: 'Clear' }).click()
     assert.match((await convert('page.png', png, 'txt')).toString(), /Harbour/)

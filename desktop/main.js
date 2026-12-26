@@ -1,5 +1,5 @@
 // Desktop shell: the same web build, served to a window from the app's own files.
-import { app, BrowserWindow, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, net, protocol, shell } from 'electron'
 import { join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -28,6 +28,18 @@ function createWindow() {
   })
   window.webContents.on('will-navigate', (event) => {
     if (!event.url.startsWith(origin)) event.preventDefault()
+  })
+  // The page objects to closing during a conversion. Browsers ask by themselves, Electron silently stays open.
+  window.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'question',
+      message: 'Close Transformr?',
+      detail: 'A conversion is still running and would be lost.',
+      buttons: ['Keep converting', 'Close'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (choice === 1) event.preventDefault()
   })
   window.loadURL(`${origin}/index.html`)
 }
