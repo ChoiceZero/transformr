@@ -300,13 +300,15 @@ async function kindleToHtml(doc: Doc, { from, to }: Step, _options: Options, pro
     progress('Reading book', i / book.sections.length)
     const url = await section.load()
     const page = new DOMParser().parseFromString(await (await fetch(url)).text(), 'text/html')
-    page.querySelectorAll('script,style,link').forEach((el) => el.remove())
+    page.querySelectorAll('script,style,link,meta').forEach((el) => el.remove())
     for (const img of page.querySelectorAll('img')) img.src = await dataUrl(img.src)
     parts.push(page.body.innerHTML)
   }
   const page = document.implementation.createHTMLDocument(book.metadata?.title || baseName(doc.name))
   page.body.innerHTML = parts.join('\n')
-  return rename(doc, to, `<!doctype html>\n${page.documentElement.outerHTML.replace('<head>', '<head><meta charset="utf-8">')}`)
+  // Kindles never run what a book contains, so a browser that opens the result must not either.
+  const head = `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`
+  return rename(doc, to, `<!doctype html>\n${page.documentElement.outerHTML.replace('<head>', head)}`)
 }
 
 async function dataUrl(url: string): Promise<string> {
