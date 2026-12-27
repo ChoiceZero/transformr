@@ -26,7 +26,8 @@ async function download(url: string, label: string) {
   if (!res.ok || !res.body) throw new Error(`Could not load the ${label} engine (HTTP ${res.status})`)
   let last = 0
   const chunks: Uint8Array<ArrayBuffer>[] = []
-  await res.body.pipeTo(
+  const body = url.endsWith('.gz') ? res.body.pipeThrough(new DecompressionStream('gzip')) : res.body
+  await body.pipeTo(
     new WritableStream<Uint8Array<ArrayBuffer>>({
       write(chunk) {
         bytes += chunk.length
@@ -38,7 +39,7 @@ async function download(url: string, label: string) {
       },
     }),
   )
-  const type = url.split('?')[0].endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'
+  const type = /\.wasm(\.gz)?$/.test(url.split('?')[0]) ? 'application/wasm' : 'application/octet-stream'
   // Not Response.blob(): Chromium writes those to disk and refuses large ones with less than about 4 GB free.
   return new Blob(chunks, { type })
 }

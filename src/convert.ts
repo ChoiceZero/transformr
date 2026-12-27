@@ -16,6 +16,8 @@ import { fetchBlob, type Progress } from './load'
 import { decode, parseCsv, tableHtml } from './text'
 import type { Doc, Options, WorkerReply } from './types'
 
+// The build for GitHub Pages ships LibreOffice compressed: that host limits monthly traffic and does not compress every file type.
+const packed = import.meta.env.MODE === 'pages' ? '.gz' : ''
 const absolute = (url: string) => new URL(url, location.href).href
 const rename = (doc: Doc, to: string, data: BlobPart): Doc => ({ name: `${baseName(doc.name)}.${to}`, data: new Blob([data]) })
 
@@ -152,8 +154,8 @@ function officeCall(target: Worker, type: string, message: object, progress: Pro
 function startOffice(progress: Progress): NonNullable<typeof office> {
   const start = async () => {
     const [wasm, data] = await Promise.all([
-      fetchBlob(officeWasm, 'LibreOffice', progress),
-      fetchBlob(officeData, 'LibreOffice', progress),
+      fetchBlob(officeWasm + packed, 'LibreOffice', progress),
+      fetchBlob(officeData + packed, 'LibreOffice', progress),
     ])
     const paths = {
       sofficeJs: absolute(officeJs),

@@ -40,6 +40,17 @@ serve `dist/`. Two things matter:
   the `Content-Security-Policy` from `deploy/nginx.conf`, which stops the engines from reaching other servers. If your
   host cannot, a service worker adds all three after the first load.
 
+### GitHub Pages
+
+In the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**. Every push to `main` then builds,
+tests and deploys the site, with all formats. To deploy without a push, run the **Pages** workflow from the **Actions** tab.
+A fork works the same way, once its `repository` in `package.json` points to its own source.
+
+GitHub allows about 100 GB of traffic a month. A visitor downloads each engine only when a conversion first needs it, and
+the largest, LibreOffice, is 77 MB there.
+
+### File sizes
+
 Allow for large files: the LibreOffice engine is 247 MB, or about 80 MB compressed. Browsers download an engine only
 when a conversion needs it, and keep it afterwards.
 
@@ -49,12 +60,13 @@ Requires Node.js 24.
 
 ```sh
 npm ci
-npm run dev        # development server
-npm run build      # type-check and build into dist/
-npm test           # routing, arguments and parsing
-npm run test:e2e   # real conversions through the built app, in Chrome
-npm run desktop    # the desktop app, from dist/
-npm run package    # installers for this platform, into release/
+npm run dev          # development server
+npm run build        # type-check and build into dist/
+npm run build:pages  # the same, for GitHub Pages
+npm test             # routing, arguments and parsing
+npm run test:e2e     # real conversions through the built app, in Chrome
+npm run desktop      # the desktop app, from dist/
+npm run package      # installers for this platform, into release/
 ```
 
 `src/formats.ts` says which engine converts what. When no engine does it alone, it finds the shortest chain: Word to
