@@ -113,8 +113,14 @@ export function Viewer({ model, onClose }: { model: Model; onClose(): void }) {
     model.data.arrayBuffer().then((buffer) => {
       if (closed) return
       const { data, triangles, size } = corners(readModel(model.format, new Uint8Array(buffer)))
-      close = draw(canvas.current!, data)
-      setInfo(t('{count} triangles, {size}', { count: triangles.toLocaleString(), size: size.join(' × ') }))
+      const counted = t('{count} triangles, {size}', { count: triangles.toLocaleString(), size: size.join(' × ') })
+      setInfo(counted)
+      // Without a graphics card there may be no WebGL: say so, and still tell what the model holds.
+      try {
+        close = draw(canvas.current!, data)
+      } catch (e) {
+        setInfo(`${counted}. ${(e as Error).message}`)
+      }
     }).catch((e: Error) => setInfo(t(e.message)))
     return () => {
       closed = true
