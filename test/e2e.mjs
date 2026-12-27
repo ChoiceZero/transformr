@@ -204,6 +204,26 @@ const flows = {
     assert.equal(tar.slice(257, 262), 'ustar')
     assert.match(tar, /payload\.tar/)
   },
+  async models(convert, page) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><circle cx="40" cy="40" r="30"/></svg>'
+    const png = await convert('disc.svg', svg.replace('<circle', '<rect width="80" height="80" fill="#fff"/><circle'), 'png')
+    const stl = await convert('disc.png', png, 'stl', { 'Model width': '40', Depth: '5', Invert: true })
+    assert.equal(stl.length, 84 + stl.readUInt32LE(80) * 50, 'binary STL')
+    assert.match((await convert('disc.png', png, 'stl', { 'Model type': 'lithophane', Shape: 'cylinder', 'STL format': 'ascii' })).toString('latin1', 0, 20), /^solid/)
+    starts(await convert('disc.png', png, '3mf', { 'Model type': 'lithophane', 'Color layers (CMY)': true }), 'PK')
+    starts(await convert('disc.png', png, 'ply', { 'Model type': 'cutter' }), 'ply')
+    const glb = await convert('disc.png', png, 'glb', { 'Model type': 'heightmap', 'Keep colors': true })
+    starts(glb, 'glTF')
+    starts(await convert('disc.tiff', await convert('disc.png', png, 'tiff'), 'off'), 'COFF'.slice(1))
+    assert.match((await convert('disc.glb', glb, 'obj')).toString('latin1', 0, 200), /^# Transformr\no model\nv /)
+    starts(await convert('disc.stl', stl, '3mf'), 'PK')
+    // The preview opens for a model that is added as it is, and draws it.
+    await page.locator('input[type=file]').setInputFiles({ name: 'disc.stl', mimeType: '', buffer: stl })
+    await page.getByRole('button', { name: 'Preview disc.stl' }).click()
+    await page.locator('dialog [role=status]', { hasText: 'triangles' }).waitFor()
+    await page.getByRole('button', { name: 'Close' }).click()
+    await page.getByRole('button', { name: 'Clear' }).click()
+  },
   async fonts(convert) {
     const woff2 = await readFile('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')
     const ttf = await convert('inter.woff2', woff2, 'ttf')
@@ -275,7 +295,7 @@ const flows = {
 try {
   const { documents, spreadsheets, mistakes, ...rest } = flows
   // LibreOffice needs a lot of memory, so everything that uses it shares one page.
-  const lanes = [[documents, spreadsheets, mistakes], [rest.images, rest.changes], [rest.about, rest.audio, rest.archives, rest.fonts]]
+  const lanes = [[documents, spreadsheets, mistakes], [rest.images, rest.changes], [rest.about, rest.audio, rest.archives, rest.fonts, rest.models]]
   const queues = pages.length === 1 ? [lanes.flat()] : lanes
   await Promise.all(queues.map(async (queue, i) => {
     for (const flow of queue) await flow((...args) => convertIn(pages[i], ...args), pages[i])

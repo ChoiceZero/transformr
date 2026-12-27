@@ -7,8 +7,8 @@ and the page's security policy stops it from contacting any other server.
 
 ![Five files being converted](docs/converting-dark.png)
 
-It reads 282 formats and writes 157, across images, video, audio, documents, spreadsheets, presentations, ebooks,
-vector art, archives and fonts. It also reads text from pictures and scanned PDFs, in English, Spanish, French,
+It reads 288 formats and writes 163, across images, video, audio, documents, spreadsheets, presentations, ebooks,
+vector art, archives, fonts and 3D models. It also reads text from pictures and scanned PDFs, in English, Spanish, French,
 German, Italian and Portuguese. The interface comes in the same six languages.
 
 [Open it](https://choicezero.github.io/transformr/) · [Website](https://choicezero.github.io/transformr/about/) ·
@@ -35,6 +35,21 @@ connection.
 The builds are not signed yet, so Windows and macOS ask for confirmation the first time. On macOS, open the app once,
 then allow it under **System Settings > Privacy & Security**. On Windows, choose **More info > Run anyway**. See
 [docs/signing.md](docs/signing.md) for signing and for checking where a download was built.
+
+## 3D models
+
+Convert a picture to STL, 3MF, OBJ, PLY, GLB or OFF, and set how under **Options**:
+
+- **Model types.** Extrusion, heightmap, lithophane (flat, arc, cylinder or sphere, in grayscale or with cyan, magenta
+  and yellow layers) and cookie cutter.
+- **Size.** Width, height and depth in millimeters, centimeters or inches, three levels of detail, base thickness and
+  shape, keyring loop, filleted or chamfered edges.
+- **Picture.** Background removal, invert, mirror, depth curves and depth maps, smoothing, merging of similar colors,
+  outline simplification and removal of small parts.
+- **Output.** Binary, text or colored STL, vertex or face normals, and colors from the picture or a second image.
+
+The same six 3D formats convert into each other, and the eye button on a row shows a model in 3D. The options follow
+those of [imagetostl.com](https://imagetostl.com), but everything runs on your machine.
 
 ## Host it
 
@@ -99,6 +114,7 @@ JPG goes through PDF, and a photo to Word goes through text recognition.
 | [foliate-js](https://github.com/johnfactotum/foliate-js) | Kindle books | MIT |
 | [fonteditor-core](https://github.com/kekee000/fonteditor-core), [opentype.js](https://github.com/opentypejs/opentype.js) | Fonts | MIT |
 | [ImageTracer](https://github.com/jankovican/imagetracerjs) | Pictures to outlines | Unlicense |
+| [earcut](https://github.com/mapbox/earcut) | 3D models, with code in this repository | ISC |
 
 ## Licence
 
@@ -121,6 +137,7 @@ source of each engine. Updating an engine that has a file there stops the build 
 - PDF to Word rebuilds paragraphs, headings and pictures, not the exact page layout.
 - A spreadsheet saved as CSV contains the first sheet only.
 - EPS and PostScript output is a picture, not outlines.
+- 3D models keep their surfaces and colors, not textures or animation. CAD formats such as STEP are not supported.
 
 ## Release
 

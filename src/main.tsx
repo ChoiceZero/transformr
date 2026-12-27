@@ -2,7 +2,7 @@ import '@fontsource-variable/inter/index.css'
 import './style.css'
 import {
   Archive, ArrowUp, BookOpen, Check, ChevronDown, Download, FileText, Image, Info, LayoutGrid, Menu, Music, Plus,
-  Presentation, Search, SlidersHorizontal, Square, Table, Type, Video, X, PenTool, CircleAlert, CircleQuestionMark,
+  Presentation, Search, SlidersHorizontal, Square, Table, Type, Video, X, PenTool, CircleAlert, CircleQuestionMark, Box, Eye,
   type IconNode,
 } from 'lucide'
 import { render } from 'preact'
@@ -15,10 +15,12 @@ import { Help } from './help'
 import { LOCALES, locale, preferredLocale, setLocale, t } from './i18n'
 import { Icon } from './icons'
 import { unreachable } from './load'
+import { MODELS } from './model'
 import { fieldsFor, keepValid, OptionsPanel } from './options'
 import { Privacy } from './privacy'
 import { applyTheme, type Theme } from './theme'
 import type { Doc, Options } from './types'
+import { Viewer, type Model } from './viewer'
 
 type Item = {
   id: number
@@ -34,12 +36,12 @@ type Item = {
 
 const ICONS: Record<string, IconNode> = {
   Image, Video, Audio: Music, Document: FileText, Spreadsheet: Table, Presentation, Ebook: BookOpen, Vector: PenTool,
-  Archive, Font: Type,
+  Archive, Font: Type, '3D model': Box,
 }
 const TITLES: Record<string, string> = {
   Image: 'Convert images', Video: 'Convert video', Audio: 'Convert audio', Document: 'Convert documents',
   Spreadsheet: 'Convert spreadsheets', Presentation: 'Convert presentations', Ebook: 'Convert ebooks',
-  Vector: 'Convert vector art', Archive: 'Convert archives', Font: 'Convert fonts',
+  Vector: 'Convert vector art', Archive: 'Convert archives', Font: 'Convert fonts', '3D model': 'Convert 3D models',
 }
 
 setLocale(preferredLocale(localStorage.getItem('language'), navigator.languages))
@@ -67,6 +69,7 @@ function App() {
   const [category, setCategory] = useState('')
   const [picking, setPicking] = useState<number | 'all' | null>(null)
   const [open, setOpen] = useState<number | null>(null)
+  const [viewing, setViewing] = useState<Model>()
   const [dragging, setDragging] = useState(false)
   const [menu, setMenu] = useState(false)
   const [page, setPage] = useState<'about' | 'help' | 'privacy' | ''>('')
@@ -270,6 +273,7 @@ function App() {
                   {items.map((item) => (
                     <Row key={item.id} item={item} open={open === item.id}
                       onPick={() => setPicking(item.id)}
+                      onView={setViewing}
                       onToggle={() => setOpen(open === item.id ? null : item.id)}
                       onRemove={() => remove(item)}
                       onRetry={() => update(item.id, { status: 'queued', message: t('Waiting') })}
@@ -315,6 +319,7 @@ function App() {
         </div>
       </main>
 
+      {viewing && <Viewer model={viewing} onClose={() => setViewing(undefined)} />}
       {page === 'help' && <Help onClose={() => setPage('')} />}
       {page === 'privacy' && <Privacy onClose={() => setPage('')} />}
       {page === 'about' && (
@@ -329,13 +334,18 @@ function App() {
   )
 }
 
-function Row({ item, open, similar, onPick, onToggle, onRemove, onRetry, onOptions, onShare }: {
+function Row({ item, open, similar, onPick, onView, onToggle, onRemove, onRetry, onOptions, onShare }: {
   item: Item; open: boolean; similar: number
+  onView(model: Model): void
   onPick(): void; onToggle(): void; onRemove(): void; onRetry(): void; onOptions(options: Options): void; onShare(): void
 }) {
   const active = item.status === 'working' || item.status === 'queued'
   const adjustable = item.to && fieldsFor(item.from, item.to, item.options).length > 0
   const changed = Object.values(item.options).some(Boolean)
+  // The result if there is one, or else the file itself when it already is a model.
+  const model: Model | undefined = item.results && MODELS.includes(item.to)
+    ? { name: item.results.name, format: item.to, data: item.results.docs[0].data }
+    : MODELS.includes(item.from) ? { name: item.file.name, format: item.from, data: item.file } : undefined
   return (
     <li class={item.status}>
       <div class="file">
@@ -349,6 +359,11 @@ function Row({ item, open, similar, onPick, onToggle, onRemove, onRetry, onOptio
             {item.status === 'ready' && size(item.file.size)}
           </small>
         </div>
+        {model && (
+          <button class="ghost icon" aria-label={t('Preview {name}', { name: model.name })} title={t('Preview')} onClick={() => onView(model)}>
+            <Icon node={Eye} />
+          </button>
+        )}
         {item.results && (
           <a class="primary" href={item.results.url} download={item.results.name}><Icon node={Download} />{t('Download')}</a>
         )}

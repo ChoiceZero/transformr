@@ -1,8 +1,10 @@
 // Which engine converts what, and how to chain engines when none does it alone.
 // Plain data and string logic only: the unit tests run this file in Node.
+import { MODELS } from './model.ts'
 
 export type Engine =
   | 'ffmpeg' | 'kindle' | 'magick' | 'mupdf' | 'office' | 'pandoc' | 'sevenzip' | 'fonts' | 'ocr' | 'trace' | 'svg' | 'dxf'
+  | 'relief' | 'mesh'
 export type Step = { engine: Engine; from: string; to: string }
 
 const w = (s: string) => s.trim().split(/\s+/)
@@ -24,6 +26,7 @@ export const CATEGORIES: Record<string, string[]> = {
   Vector: w('svg eps ps ai dxf emf wmf cgm odg sxd fodg svm met'),
   Archive: w('zip 7z rar tar tgz tbz2 txz tar.z tar.7z tar.lzma tar.zst gz bz2 xz lzma zst z jar cab iso lha lzh arj cpio deb rpm wim xar dmg'),
   Font: w('ttf otf woff woff2 eot'),
+  '3D model': MODELS,
 }
 
 const ALIASES: Record<string, string> = {
@@ -56,6 +59,8 @@ const EDGES: [Engine, string[], string[]][] = (
     ['svg', 'svg', 'png'],
     ['trace', 'png jpg webp bmp gif avif', 'svg'],
     ['dxf', 'svg', 'dxf'],
+    ['relief', 'png jpg webp bmp gif avif', MODELS.join(' ')],
+    ['mesh', MODELS.join(' '), MODELS.join(' ')],
     ['magick', `${RASTER_BOTH} dcm xwd xcf rla rle rgf ipl heic heif apng sfw tim tm2 mac map ${RAW}`,
       `${RASTER_BOTH} pdf eps ps pal rgb rgba yuv uyvy xv`],
     ['ocr', 'png jpg webp bmp', 'txt'],
@@ -104,7 +109,10 @@ export function route(from: string, to: string, ocr = false): Step[] | null {
     return [...scan, { engine: 'ocr', from: 'png', to: 'txt' }, ...(to === 'txt' ? [] : route('txt', to)!)]
   }
   const raster = isRaster(from) || from === 'svg'
-  const hubs = !raster ? HUBS : to === 'dxf' ? ['png', 'svg'] : ['png', 'txt', 'docx']
+  const model = MODELS.includes(to)
+  // Only pictures and other models become models: a document would first have to be a picture of itself.
+  if (model && !raster && !MODELS.includes(from)) return null
+  const hubs = model ? ['png'] : !raster ? HUBS : to === 'dxf' ? ['png', 'svg'] : ['png', 'txt', 'docx']
   let paths: Step[][] = [[]]
   const seen = new Set([from])
   for (let depth = 0; depth < 4; depth++) {

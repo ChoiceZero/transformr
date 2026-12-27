@@ -5,8 +5,10 @@ import { test } from 'node:test'
 import { ffmpegArgs } from '../src/ffmpeg-args.ts'
 import { canRead, canWrite, CATEGORIES, extension, route, targets } from '../src/formats.ts'
 import { preferredLocale } from '../src/i18n.ts'
+import { MODELS, readModel, writeModel, type Part } from '../src/model.ts'
 import { pageList } from '../src/pages.ts'
 import { PRIVACY } from '../src/privacy-text.ts'
+import { depthMap, relief } from '../src/relief.ts'
 import { STRINGS } from '../src/strings.ts'
 import { fetchBlob, UNREACHABLE } from '../src/load.ts'
 import { decode, parseCsv } from '../src/text.ts'
@@ -95,6 +97,73 @@ test('a failed engine download says the site may be out of reach', async () => {
   } finally {
     globalThis.fetch = real
   }
+})
+
+/** Every edge of a closed surface is walked once in each direction. */
+function closed({ name, triangles }: Part) {
+  const edges = new Set<string>()
+  for (let t = 0; t < triangles.length; t++) {
+    const edge = `${triangles[t]},${triangles[t - (t % 3) + ((t + 1) % 3)]}`
+    assert.ok(!edges.has(edge), `${name} walks an edge twice`)
+    edges.add(edge)
+  }
+  for (const edge of edges) assert.ok(edges.has(edge.split(',').reverse().join()), `${name} is open`)
+}
+
+test('every kind of model made from a picture is closed', () => {
+  // Noise, with holes, is the hardest picture to outline.
+  let seed = 7
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const [width, height] = [23, 17]
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i++) {
+    const v = [0, 128, 255][Math.floor(random() * 3)]
+    data.set([v, v, v, random() < 0.1 ? 0 : 255], i * 4)
+  }
+  for (const options of [
+    {}, { base: '2', baseType: 'outline', baseMargin: '3', loop: true }, { edges: 'fillet' }, { keepColors: true },
+    { shapeType: 'heightmap', smoothing: '2' }, { shapeType: 'heightmap', base: '0', removeBackground: true },
+    { shapeType: 'lithophane', shape: 'arc' }, { shapeType: 'lithophane', shape: 'cylinder' },
+    { shapeType: 'lithophane', shape: 'sphere', colorLayers: true }, { shapeType: 'cutter', invert: true },
+  ] as const)
+    for (const part of relief({ width, height, data }, options)) closed(part)
+})
+
+test('a model keeps the size asked for, in the chosen unit', () => {
+  const data = new Uint8ClampedArray(20 * 10 * 4).fill(255)
+  const [part] = relief({ width: 20, height: 10, data }, { units: 'in', modelWidth: '2', depth: '0.5' })
+  const max = [0, 1, 2].map((k) => Math.max(...part.positions.filter((_, i) => i % 3 === k)))
+  assert.deepEqual(max.map((v) => +v.toFixed(3)), [50.8, 25.4, 12.7])
+})
+
+test('depth maps', () => {
+  assert.equal(depthMap('0:0, 50%:80, 255:100')!(0.25), 0.4)
+  assert.throws(() => depthMap('nonsense'), /depth map/)
+})
+
+test('every 3D format reads back what it writes', () => {
+  const data = new Uint8ClampedArray(8 * 8 * 4).fill(255)
+  const parts = relief({ width: 8, height: 8, data }, { keepColors: true })
+  const triangles = (all: Part[]) => all.reduce((n, p) => n + p.triangles.length, 0)
+  for (const format of MODELS)
+    for (const options of [{}, { stlFormat: 'ascii' }, { stlFormat: 'color' }, { normals: 'vertex' }, { normals: 'face' }]) {
+      const back = readModel(format, writeModel(format, parts, options))
+      assert.equal(triangles(back), triangles(parts), format)
+      assert.ok(Math.abs(Math.max(...back[0].positions) - 100) < 0.01, `${format} keeps the size`)
+      if (format !== 'stl' || options.stlFormat === 'color') assert.deepEqual(back[0].colors?.slice(0, 3), [255, 255, 255], format)
+    }
+  assert.throws(() => readModel('obj', Buffer.from('v 0 0 0\nf 1 2 3\n')), /could not be read/)
+  assert.throws(() => readModel('stl', Buffer.from('nothing')), /could not be read/)
+})
+
+test('pictures and models become models, documents and videos do not', () => {
+  assert.equal(engines('png', 'stl'), 'relief:stl')
+  assert.equal(engines('svg', '3mf'), 'svg:png relief:3mf')
+  assert.equal(engines('heic', 'glb'), 'magick:png relief:glb')
+  assert.equal(engines('stl', 'obj'), 'mesh:obj')
+  assert.equal(engines('docx', 'stl'), undefined)
+  assert.equal(engines('mp4', 'stl'), undefined)
+  assert.equal(engines('stl', 'pdf'), undefined)
 })
 
 test('translations keep their placeholders', () => {
