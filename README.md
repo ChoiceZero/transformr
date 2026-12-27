@@ -2,4 +2,102 @@
 
 # Transformr
 
-Created in [T3 Code](https://t3.codes).
+Convert files on your own machine. Nothing is uploaded: the conversion engines run inside the page as WebAssembly,
+and the page's security policy stops it from contacting any other server.
+
+![Five files being converted](docs/converting-dark.png)
+
+It reads 282 formats and writes 157, across images, video, audio, documents, spreadsheets, presentations, ebooks,
+vector art, archives and fonts. It also reads text from pictures and scanned PDFs, in English, Spanish, French,
+German, Italian and Portuguese.
+
+| Choose a format | Set options | On a phone |
+| --- | --- | --- |
+| ![Format picker](docs/formats-light.png) | ![Video options](docs/options-light.png) | <img src="docs/mobile-files.png" width="220" alt="Mobile layout"> |
+
+## Use it
+
+**In a browser.** Host it yourself, as below. Install it from the browser menu to get an app on Android, iOS,
+ChromeOS or any desktop. After the first visit it opens offline, and each engine works offline once it has been used.
+
+**On Windows, macOS or Linux.** Download an installer from Releases. It contains every engine, so it never needs a
+connection. The builds are not signed yet, so Windows and macOS ask for confirmation the first time.
+
+## Host it
+
+```sh
+docker compose up --build -d
+```
+
+Then open <http://localhost:8080>. Release images are at `ghcr.io/choicezero/transformr`.
+
+The container only serves static files. To use another web server, run `npm ci --ignore-scripts && npm run build` and
+serve `dist/`. Two things matter:
+
+- **HTTPS.** Browsers only allow LibreOffice's threads on `https://` or `localhost`. Put a TLS proxy in front when
+  other machines use it.
+- **Headers.** Send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Also send
+  the `Content-Security-Policy` from `deploy/nginx.conf`, which stops the engines from reaching other servers. If your
+  host cannot, a service worker adds all three after the first load.
+
+Allow for large files: the LibreOffice engine is 247 MB, or about 80 MB compressed. Browsers download an engine only
+when a conversion needs it, and keep it afterwards.
+
+## Develop
+
+Requires Node.js 24.
+
+```sh
+npm ci
+npm run dev        # development server
+npm run build      # type-check and build into dist/
+npm test           # routing, arguments and parsing
+npm run test:e2e   # real conversions through the built app, in Chrome
+npm run desktop    # the desktop app, from dist/
+npm run package    # installers for this platform, into release/
+```
+
+`src/formats.ts` says which engine converts what. When no engine does it alone, it finds the shortest chain: Word to
+JPG goes through PDF, and a photo to Word goes through text recognition.
+
+| Engine | Converts | Licence |
+| --- | --- | --- |
+| [FFmpeg](https://github.com/ffmpegwasm/ffmpeg.wasm) | Video and audio | GPL-2.0-or-later |
+| [ImageMagick](https://github.com/dlemstra/magick-wasm) | Images, camera RAW | Apache-2.0 |
+| [LibreOffice](https://github.com/matbeedotcom/libreoffice-document-converter) | Office files, drawings | MPL-2.0 |
+| [MuPDF](https://mupdf.com) | PDF, comics, ebooks | AGPL-3.0-or-later |
+| [Pandoc](https://github.com/pandoc/pandoc-wasm) | Markup, EPUB, Word | GPL-2.0-or-later |
+| [Tesseract](https://github.com/naptha/tesseract.js) | Text recognition | Apache-2.0 |
+| [7-Zip](https://github.com/use-strict/7z-wasm) | Archives | LGPL, unRAR restriction |
+| [foliate-js](https://github.com/johnfactotum/foliate-js) | Kindle books | MIT |
+| [fonteditor-core](https://github.com/kekee000/fonteditor-core), [opentype.js](https://github.com/opentypejs/opentype.js) | Fonts | MIT |
+| [ImageTracer](https://github.com/jankovican/imagetracerjs) | Pictures to outlines | Unlicense |
+
+## Licence
+
+Transformr is free software under the [GNU General Public License](LICENSE), version 3 or later.
+
+A built copy also contains the engines above. MuPDF is under the AGPL, so whoever offers a copy to others, on a website
+or as an installer, must give them the complete source code. **About** in the app links to it and shows the licence
+texts of every package in the build. If you change the app, point `repository` in `package.json` to your own source.
+
+The build collects those texts. `licenses/` holds the ones the engines' packages leave out, with links to the exact
+source of each engine. Updating an engine that has a file there stops the build until that file is updated too.
+
+7-Zip's RAR code may not be used to develop a RAR (WinRAR) compatible archiver.
+
+## Limits
+
+- Files have to fit in browser memory. WebAssembly caps each engine at 2 to 4 GB, and phones allow far less.
+- Video is encoded without hardware acceleration, so long clips are slow. MP4, MOV and MKV files that already hold
+  H.264 and AAC are repackaged at once instead.
+- PDF to Word rebuilds paragraphs, headings and pictures, not the exact page layout.
+- A spreadsheet saved as CSV contains the first sheet only.
+- EPS and PostScript output is a picture, not outlines.
+
+## Release
+
+Push a tag such as `v1.0.0`. CI builds and tests the installers on all three systems, then publishes a release and the
+server image.
+
+The interface follows [T3 Code](https://t3.codes).
