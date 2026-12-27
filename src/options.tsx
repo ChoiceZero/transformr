@@ -1,6 +1,7 @@
 import { LANGUAGES } from './convert'
 import { LOSSY } from './ffmpeg-args'
 import { canOcr, CATEGORIES, route } from './formats'
+import { t } from './i18n'
 import type { Options } from './types'
 
 type Field =
@@ -98,18 +99,18 @@ export function OptionsPanel({ id, from, to, options, onChange }: {
           return (
             <label class="toggle" key={field.key}>
               <input type="checkbox" checked={!!options[field.key]} onChange={(e) => set(e.currentTarget.checked)} />
-              {field.label}
+              {t(field.label)}
             </label>
           )
         return (
           <div class="field" key={field.key}>
-            <label for={name}>{field.label}</label>
+            <label for={name}>{t(field.label)}</label>
             {field.type === 'select' ? (
               <select id={name} value={value} onChange={(e) => set(e.currentTarget.value)}>
-                {field.choices.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                {field.choices.map(([v, label]) => <option key={v} value={v}>{t(label)}</option>)}
               </select>
             ) : (
-              <input id={name} {...({ type: field.type, min: 1, max: 20000 } as object)} value={value} placeholder={field.placeholder}
+              <input id={name} {...({ type: field.type, min: 1, max: 20000 } as object)} value={value} placeholder={t(field.placeholder)}
                 autocomplete="off" onInput={(e) => set(e.currentTarget.value)} />
             )}
           </div>

@@ -1,7 +1,8 @@
+import { t } from './i18n.ts'
 /** Flattens SVG shapes into DXF polylines. The browser does the curve maths. */
 export function svgToDxf(source: string): string {
   const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement as unknown as SVGSVGElement
-  if (svg.localName !== 'svg') throw new Error('This SVG could not be read')
+  if (svg.localName !== 'svg') throw new Error(t('This SVG could not be read'))
   // The drawing has to be in the page to be measured, so drop everything that could run or load.
   for (const el of svg.querySelectorAll('script,foreignObject,image,style,animate,set,animateTransform,animateMotion')) el.remove()
   for (const el of [svg, ...svg.querySelectorAll('*')])
@@ -32,7 +33,7 @@ export function svgToDxf(source: string): string {
         lines.push('0', 'SEQEND')
       }
     }
-    if (lines.length === 4) throw new Error('This SVG has no outlines to export')
+    if (lines.length === 4) throw new Error(t('This SVG has no outlines to export'))
     return [...lines, '0', 'ENDSEC', '0', 'EOF', ''].join('\n')
   } finally {
     host.remove()
@@ -44,7 +45,7 @@ function expandUses(host: SVGSVGElement) {
   const create = (name: string) => document.createElementNS('http://www.w3.org/2000/svg', name)
   for (let count = 0, use: SVGUseElement | null; (use = host.querySelector('use')); count++) {
     // References can multiply without end, or point at each other.
-    if (count === 5000 || host.querySelectorAll('*').length > 100_000) throw new Error('This SVG repeats too many shapes')
+    if (count === 5000 || host.querySelectorAll('*').length > 100_000) throw new Error(t('This SVG repeats too many shapes'))
     const target = host.querySelector(`[id="${CSS.escape(use.href.baseVal.slice(1))}"]`)
     const group = create('g')
     group.id = use.id

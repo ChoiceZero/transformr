@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Transformr: convert files without uploading them</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Convert images, video, audio, documents, archives and fonts on your own machine. Files are never uploaded." />
+    <meta property="og:title" content="Transformr" />
+    <meta property="og:description" content="Convert files on your own machine, without uploading them." />
+    <meta property="og:image" content="https://choicezero.github.io/transformr/about/screenshot.png" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <style>
+      :root { color-scheme: light dark; font: 16px/1.55 system-ui, sans-serif; }
+      body { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem; color: light-dark(#18181b, #f5f5f5); background: light-dark(#fdfdfd, #000); }
+      h1 { font-size: 2rem; line-height: 1.2; text-wrap: balance; }
+      h2 { font-size: 1.1rem; margin-top: 2.5rem; }
+      a { color: inherit; text-underline-offset: 3px; }
+      img.shot { width: 100%; height: auto; border: 1px solid light-dark(#e4e4e7, #27272a); border-radius: 0.75rem; }
+      .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.5rem 0 2rem; }
+      .actions a { padding: 0.5rem 1rem; border: 1px solid light-dark(#d4d4d8, #3f3f46); border-radius: 0.5rem; text-decoration: none; }
+      .actions a:first-child { border-color: transparent; background: #2b50d8; color: #fff; }
+      footer { margin-top: 3rem; font-size: 0.875rem; color: light-dark(#6a6a73, #a3a3a3); }
+    </style>
+  </head>
+  <body>
+    <img src="icon.svg" alt="" width="56" height="56" />
+    <h1>Convert files without uploading them</h1>
+    <p>Transformr converts images, video, audio, documents, ebooks, archives and fonts on your own machine.</p>
+    <p class="actions">
+      <a href="../">Open in the browser</a>
+      <a href="{repository}/releases">Download the desktop app</a>
+      <a href="{repository}#host-it">Host your own copy</a>
+    </p>
+    <img class="shot" src="screenshot.png" alt="Transformr's start screen, with a box for dropping files and the list of formats" width="1000" height="700" />
+
+    <h2>Your files stay with you</h2>
+    <p>The conversion engines run inside the page, and its security policy stops it from contacting other servers.</p>
+    <h2>Many formats, one place</h2>
+    <p>It reads 282 formats and writes 157, and reads text from pictures and scans in six languages.</p>
+    <h2>Works offline</h2>
+    <p>Install it from the browser, or use the desktop app for Windows, macOS and Linux, which includes every engine.</p>
+
+    <footer>
+      <p><a href="{repository}">Source code</a> · <a href="{repository}/releases">Changelog</a> · <a href="{repository}/blob/main/PRIVACY.md">Privacy</a> · Licensed <a href="{repository}/blob/main/LICENSE">{license}</a></p>
+      <p>By {author}. Support the project: {funding}</p>
+      <p>Developed with <span role="img" aria-label="love">❤️</span> in the Basque Country, Spain</p>
+    </footer>
+  </body>
+</html>

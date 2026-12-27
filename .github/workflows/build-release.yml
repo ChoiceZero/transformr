@@ -1,0 +1,120 @@
+name: Build and publish
+
+# Shared by release.yml and prerelease.yml, so both ship the same build. The release stays a draft, and its tag does not
+# exist, until every installer and the server image are done.
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+      bump:
+        type: string
+        default: patch
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      previous: ${{ steps.plan.outputs.previous }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      skip: ${{ steps.plan.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all tags and history
+      - id: plan
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          BUMP: ${{ inputs.bump }}
+        run: python3 .github/scripts/release.py plan --channel "$CHANNEL" --bump "$BUMP" | tee -a "$GITHUB_OUTPUT"
+
+  ci:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: [plan, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: |
+          python3 .github/scripts/release.py notes --tag "$TAG" --previous "$PREVIOUS" > "$RUNNER_TEMP/notes.md"
+          # A failed run leaves its draft behind.
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then gh release delete "$TAG" --yes; fi
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" \
+            --prerelease="$PRERELEASE"
+
+  desktop:
+    needs: [plan, draft]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    uses: ./.github/workflows/desktop.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ needs.plan.outputs.tag }}
+
+  image:
+    needs: [plan, draft]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # The About page shows this version.
+      - run: npm version --no-git-tag-version --allow-same-version "$VERSION"
+      - name: Build the server image
+        run: docker build --tag "ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION" .
+      - name: Convert files through this exact image
+        run: |
+          docker run --detach --publish 8080:8080 "ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          curl --silent --fail --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080
+          npm ci --ignore-scripts
+          URL=http://localhost:8080 npm run test:e2e
+      - name: Publish the server image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$image:$VERSION"
+          # Only stable releases move "latest".
+          if [ "$PRERELEASE" = false ]; then docker tag "$image:$VERSION" "$image:latest" && docker push "$image:latest"; fi
+
+  publish:
+    needs: [plan, desktop, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}

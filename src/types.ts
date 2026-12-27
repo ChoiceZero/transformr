@@ -30,7 +30,7 @@ export type Options = {
   language?: string
 }
 
-export type WorkerJob = { id: number; engine: string; from: string; to: string; docs: Doc[]; options: Options }
+export type WorkerJob = { id: number; engine: string; from: string; to: string; docs: Doc[]; options: Options; locale: string }
 export type WorkerReply =
   | { id: number; type: 'progress'; message: string; ratio?: number }
   | { id: number; type: 'done'; docs: Doc[] }

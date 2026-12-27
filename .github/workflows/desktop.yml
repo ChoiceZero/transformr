@@ -1,44 +1,42 @@
+# macOS and Windows runners are slow and billed at a multiple, so this only runs when the desktop app changes,
+# on demand, and as part of a release or prerelease, which pass the tag of the draft to upload to.
 name: Desktop
 
-# macOS and Windows runners are slow and billed at a multiple, so this only runs when the desktop app changes,
-# on demand, and for releases. Push a tag such as v1.0.0 to publish one.
 on:
   pull_request:
     paths: [desktop/**, package.json, package-lock.json, .github/workflows/desktop.yml]
-  push:
-    tags: ['v*']
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  draft:
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-
   package:
-    needs: draft
-    # Pull requests skip the draft and still build.
-    if: ${{ !failure() && !cancelled() }}
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, app: release/linux-unpacked/transformr }
+          - { os: ubuntu-24.04-arm, app: release/linux-arm64-unpacked/transformr }
           - { os: windows-latest, app: release/win-unpacked/Transformr.exe }
+          - { os: windows-11-arm, app: release/win-arm64-unpacked/Transformr.exe }
           - { os: macos-latest, app: release/mac-arm64/Transformr.app/Contents/MacOS/Transformr }
           - { os: macos-15-intel, app: release/mac/Transformr.app/Contents/MacOS/Transformr }
     name: package (${{ matrix.os }})
@@ -54,9 +52,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - if: startsWith(github.ref, 'refs/tags/')
+      - if: inputs.version
         shell: bash
-        run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
+        env:
+          VERSION: ${{ inputs.version }}
+        run: npm version --no-git-tag-version --allow-same-version "$VERSION"
+      # The fpm that electron-builder downloads for .deb packages only runs on x64.
+      - if: matrix.os == 'ubuntu-24.04-arm'
+        run: sudo gem install --no-document fpm && echo USE_SYSTEM_FPM=true >> "$GITHUB_ENV"
       - run: npm run build
       - run: npm run package
         env:
@@ -68,53 +71,20 @@ jobs:
         env:
           APP: ${{ matrix.app }}
       # Straight to the release: workflow artifacts this large exhaust the account's storage quota.
-      - if: startsWith(github.ref, 'refs/tags/')
+      # Says which workflow run and commit built each installer. Check one with: gh attestation verify <file> --repo <repo>
+      - if: inputs.tag
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.exe
+            release/*.dmg
+      - if: inputs.tag
         shell: bash
         run: |
           shopt -s nullglob
-          gh release upload "$GITHUB_REF_NAME" --clobber release/*.{AppImage,deb,exe,dmg}
+          gh release upload "$TAG" --clobber release/*.{AppImage,deb,exe,dmg}
         env:
           GH_TOKEN: ${{ github.token }}
-
-  publish:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  image:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      # The About page shows this version.
-      - run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
-      - name: Build the server image
-        run: docker build --tag "ghcr.io/${GITHUB_REPOSITORY,,}:latest" .
-      - name: Convert files through this exact image
-        run: |
-          docker run --detach --publish 8080:8080 "ghcr.io/${GITHUB_REPOSITORY,,}:latest"
-          curl --silent --fail --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080
-          npm ci --ignore-scripts
-          URL=http://localhost:8080 npm run test:e2e
-      - name: Publish the server image
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker tag "$image:latest" "$image:${GITHUB_REF_NAME#v}"
-          docker push --all-tags "$image"
+          TAG: ${{ inputs.tag }}

@@ -1,3 +1,10 @@
 node_modules
 dist
 release
+
+# Signing keys and certificates never belong in the repository.
+*.p12
+*.pfx
+*.p8
+*.jks
+*.keystore

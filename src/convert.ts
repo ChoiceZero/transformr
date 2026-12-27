@@ -12,6 +12,7 @@ import type { FFmpeg } from '@ffmpeg/ffmpeg'
 import type Tesseract from 'tesseract.js'
 import { ffmpegArgs } from './ffmpeg-args'
 import { baseName, route, type Engine, type Step } from './formats'
+import { locale, t } from './i18n'
 import { fetchBlob, type Progress } from './load'
 import { decode, parseCsv, tableHtml } from './text'
 import type { Doc, Options, WorkerReply } from './types'
@@ -39,7 +40,7 @@ const cancellable = <T,>(work: Promise<T>, stop: () => void) =>
 /** Converts a file. `data` is the download: the result itself, or a ZIP when there are several. */
 export async function convert(file: File, from: string, to: string, options: Options, progress: Progress): Promise<{ docs: Doc[]; data: Blob }> {
   const steps = route(from, to, options.ocr)
-  if (!steps) throw new Error(`${from.toUpperCase()} cannot become ${to.toUpperCase()}`)
+  if (!steps) throw new Error(t('{from} cannot become {to}', { from: from.toUpperCase(), to: to.toUpperCase() }))
   let docs: Doc[] = [{ name: file.name, data: file }]
   for (const [i, step] of steps.entries()) {
     const report: Progress = (message, ratio) =>
@@ -47,7 +48,7 @@ export async function convert(file: File, from: string, to: string, options: Opt
     // The page range belongs to the source file, not to what later steps produce from it.
     const stepOptions = i ? { ...options, pages: undefined, password: undefined } : options
     docs = await cancellable(runStep(step, docs, stepOptions, report), () => stop(step.engine))
-    if (!docs.length || docs.some((d) => !d.data.size)) throw new Error('The converter produced an empty file')
+    if (!docs.length || docs.some((d) => !d.data.size)) throw new Error(t('The converter produced an empty file'))
   }
   return { docs, data: docs.length > 1 ? await cancellable(zip(docs), () => {}) : docs[0].data }
 }
@@ -85,9 +86,9 @@ function background(step: { engine: string; from: string; to: string }, docs: Do
     }
     worker.onerror = (e) => {
       stop('magick')
-      reject(new Error(e.message || 'The conversion engine could not start'))
+      reject(new Error(e.message || t('The conversion engine could not start')))
     }
-    worker.postMessage({ id, engine: step.engine, from: step.from, to: step.to, docs, options })
+    worker.postMessage({ id, engine: step.engine, from: step.from, to: step.to, docs, options, locale: locale() })
   })
 }
 
@@ -107,7 +108,7 @@ async function media(doc: Doc, { from, to }: Step, options: Options, progress: P
   const f = await engine
   const log: string[] = []
   const onLog = ({ message }: { message: string }) => void log.push(message)
-  const onProgress = ({ progress: ratio }: { progress: number }) => progress('Converting media', ratio)
+  const onProgress = ({ progress: ratio }: { progress: number }) => progress(t('Converting media'), ratio)
   const input = `/in/source.${from}`
   try {
     await f.createDir('/in').catch(() => {})
@@ -118,12 +119,12 @@ async function media(doc: Doc, { from, to }: Step, options: Options, progress: P
     const codecs = String(await f.readFile('/probe.txt', 'utf8').catch(() => '')).trim().split(/\s+/).filter(Boolean)
     log.length = 0
     f.on('progress', onProgress)
-    progress('Converting media', 0)
+    progress(t('Converting media'), 0)
     const code = await f.exec(['-i', input, ...ffmpegArgs(to, options, codecs), '-y', `/out.${to}`])
     if (code) {
       if (log.some((l) => l.includes('matches no streams')))
-        throw new Error(`This file has no ${options.mute || codecs.length ? 'audio or video track to convert' : 'readable tracks'}`)
-      throw new Error(log.findLast((l) => /error|invalid|unsupported|not /i.test(l) && !l.includes('Conversion failed')) ?? 'The media file could not be converted')
+        throw new Error(options.mute || codecs.length ? t('This file has no audio or video track to convert') : t('This file has no readable tracks'))
+      throw new Error(log.findLast((l) => /error|invalid|unsupported|not /i.test(l) && !l.includes('Conversion failed')) ?? t('The media file could not be converted'))
     }
     const data = (await f.readFile(`/out.${to}`)) as Uint8Array<ArrayBuffer>
     return rename(doc, to, data)
@@ -143,11 +144,11 @@ function officeCall(target: Worker, type: string, message: object, progress: Pro
     const id = ++officeId
     target.onmessage = ({ data }) => {
       if (data.id !== id) return
-      if (data.type === 'progress') progress(type === 'init' ? 'Starting LibreOffice' : 'Converting document', data.progress?.percent / 100)
+      if (data.type === 'progress') progress(type === 'init' ? t('Starting LibreOffice') : t('Converting document'), data.progress?.percent / 100)
       else if (data.type === 'error') reject(new Error(data.error))
       else resolve(data.data)
     }
-    target.onerror = (e) => reject(new Error(e.message || 'LibreOffice stopped unexpectedly'))
+    target.onerror = (e) => reject(new Error(e.message || t('LibreOffice stopped unexpectedly')))
     target.postMessage({ type, id, ...message })
   })
 }
@@ -184,7 +185,7 @@ function startOffice(progress: Progress): NonNullable<typeof office> {
       engine.worker.terminate()
       engine.worker = new Worker(officeWorker)
     }
-    throw new Error('LibreOffice did not start. Try again.')
+    throw new Error(t('LibreOffice did not start. Try again.'))
   }
   const engine = { worker: new Worker(officeWorker), ready: Promise.resolve() }
   engine.ready = start()
@@ -194,8 +195,8 @@ function startOffice(progress: Progress): NonNullable<typeof office> {
 async function officeFile(doc: Doc, { from, to }: Step, options: Options, progress: Progress): Promise<Doc> {
   if (!crossOriginIsolated)
     throw new Error(isSecureContext
-      ? 'LibreOffice needs an isolated page. Reload once. If that does not help, the server must send the headers listed in the README.'
-      : 'LibreOffice only runs over HTTPS or on localhost.')
+      ? t('LibreOffice needs an isolated page. Reload once. If that does not help, the server must send the headers listed in the README.')
+      : t('LibreOffice only runs over HTTPS or on localhost.'))
   office ??= startOffice(progress)
   const engine = office
   try {
@@ -234,7 +235,7 @@ async function ocr(docs: Doc[], to: string, options: Options, progress: Progress
   const { default: Tesseract } = await import('tesseract.js')
   const code = options.language || 'eng'
   const url = Object.entries(languageData).find(([path]) => path.includes(`/${code}/`))![1]
-  progress('Loading text recognition')
+  progress(t('Loading text recognition'))
   let page = 0
   reader = await Tesseract.createWorker(code, 1, {
     langPath: absolute(url).replace(/\/[^/]*$/, ''),
@@ -243,7 +244,7 @@ async function ocr(docs: Doc[], to: string, options: Options, progress: Progress
     workerBlobURL: false,
     cacheMethod: 'none',
     logger: (m) => m.status === 'recognizing text' &&
-      progress(`Reading page ${page + 1} of ${docs.length}`, (page + m.progress) / docs.length),
+      progress(t('Reading page {page} of {count}', { page: page + 1, count: docs.length }), (page + m.progress) / docs.length),
   })
   try {
     // Stopped while loading: go no further, or the merge below would get in the way of the next conversion.
@@ -263,7 +264,7 @@ async function ocr(docs: Doc[], to: string, options: Options, progress: Progress
       return background({ engine: 'merge', from: 'pdf', to }, pdfs, {}, progress)
         .then(([merged]) => [rename({ ...merged, name }, to, merged.data)])
     }
-    if (!texts.join('').trim()) throw new Error('No text was found in this image')
+    if (!texts.join('').trim()) throw new Error(t('No text was found in this image'))
     return [rename({ name, data: docs[0].data }, to, texts.join('\n\n'))]
   } finally {
     await reader.terminate()
@@ -271,11 +272,11 @@ async function ocr(docs: Doc[], to: string, options: Options, progress: Progress
 }
 
 async function renderSvg(doc: Doc, _step: Step, options: Options, progress: Progress): Promise<Doc> {
-  progress('Rendering SVG')
+  progress(t('Rendering SVG'))
   const image = new Image()
   image.src = URL.createObjectURL(new Blob([doc.data], { type: 'image/svg+xml' }))
   try {
-    await image.decode().catch(() => { throw new Error('This SVG could not be read') })
+    await image.decode().catch(() => { throw new Error(t('This SVG could not be read')) })
     const [width, height] = [image.naturalWidth || 512, image.naturalHeight || 512]
     // Vectors scale cleanly, so render at the requested size instead of enlarging pixels later.
     const [wantedWidth, wantedHeight] = [Number(options.width) || 0, Number(options.height) || 0]
@@ -291,20 +292,20 @@ async function renderSvg(doc: Doc, _step: Step, options: Options, progress: Prog
 }
 
 async function svgToDxf(doc: Doc, _step: Step, _options: Options, progress: Progress): Promise<Doc> {
-  progress('Writing outlines')
+  progress(t('Writing outlines'))
   const { svgToDxf } = await import('./dxf')
   return rename(doc, 'dxf', svgToDxf(await doc.data.text()))
 }
 
 async function kindleToHtml(doc: Doc, { from, to }: Step, _options: Options, progress: Progress): Promise<Doc> {
-  progress('Reading book')
+  progress(t('Reading book'))
   const [{ MOBI }, { unzlibSync }] = await Promise.all([import('foliate-js/mobi.js'), import('fflate')])
   const book = await new MOBI({ unzlib: unzlibSync }).open(new File([doc.data], `book.${from}`)).catch(() => {
-    throw new Error('This book could not be read. It may be damaged or copy-protected.')
+    throw new Error(t('This book could not be read. It may be damaged or copy-protected.'))
   })
   const parts: string[] = []
   for (const [i, section] of book.sections.entries()) {
-    progress('Reading book', i / book.sections.length)
+    progress(t('Reading book'), i / book.sections.length)
     const url = await section.load()
     const page = new DOMParser().parseFromString(await (await fetch(url)).text(), 'text/html')
     page.querySelectorAll('script,style,link,meta').forEach((el) => el.remove())

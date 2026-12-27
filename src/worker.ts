@@ -7,6 +7,7 @@ import woff2Wasm from '../node_modules/fonteditor-core/woff2/woff2.wasm?url'
 import type { MagickFormat, IMagickImage } from '@imagemagick/magick-wasm'
 import type { Document, Matrix, PDFDocument } from 'mupdf'
 import { baseName } from './formats'
+import { setLocale, t } from './i18n'
 import { fetchBlob, type Progress } from './load'
 import { pageList } from './pages'
 import { decode, escape, parseCsv, tableHtml } from './text'
@@ -40,7 +41,7 @@ const magick: Run = async (doc, from, to, options, progress) => {
   const M = await import('@imagemagick/magick-wasm')
   magickReady ??= wasm(magickWasm, 'image', progress).then((b) => M.initializeImageMagick(b))
   await magickReady
-  progress('Converting image')
+  progress(t('Converting image'))
   const name = (ext: string) =>
     (({ heif: 'HEIC', jfif: 'JPEG', jps: 'JPEG', snd: 'AU', ps: 'PS', hdr: 'HDR' })[ext] ?? ext.toUpperCase()) as MagickFormat
   const input = await bytes(doc.data)
@@ -87,20 +88,20 @@ const magick: Run = async (doc, from, to, options, progress) => {
 }
 
 const mupdf: Run = async (doc, from, to, options, progress) => {
-  progress('Loading PDF engine')
+  progress(t('Loading PDF engine'))
   const mu = await loadMupdf(progress)
   const magic = ({ ai: 'pdf', prc: 'mobi' })[from] ?? from
   const file = mu.Document.openDocument(await bytes(doc.data), `file.${magic}`)
   try {
     if (file.needsPassword() && !file.authenticatePassword(options.password ?? ''))
-      throw new Error(options.password ? 'Wrong password' : 'This file needs a password. Add it under Options.')
+      throw new Error(options.password ? t('Wrong password') : t('This file needs a password. Add it under Options.'))
     const count = file.countPages()
     const pages = pageList(options.pages, count)
     if (to === 'html') return [output(doc, to, reflow(file, pages, doc.name))]
     if (to === 'txt') {
       const text = pages.map((p) => file.loadPage(p).toStructuredText('').asText())
       if (!text.join('').trim())
-        throw new Error('This file has no text layer. Turn on “Read text from images” under Options.')
+        throw new Error(t('This file has no text layer. Turn on “Read text from images” under Options.'))
       return [output(doc, to, text.join('\n'))]
     }
     if (to === 'pdf') {
@@ -110,14 +111,14 @@ const mupdf: Run = async (doc, from, to, options, progress) => {
         const page = file.loadPage(p)
         page.run(writer.beginPage(page.getBounds()), mu.Matrix.identity)
         writer.endPage()
-        progress('Writing pages', (p + 1) / count)
+        progress(t('Writing pages'), (p + 1) / count)
       }
       writer.close()
       return [output(doc, to, buffer.asUint8Array().slice())]
     }
     const scale = (Number(options.dpi) || 150) / 72
     return pages.map((p, i) => {
-      progress(`Rendering page ${i + 1} of ${pages.length}`, i / pages.length)
+      progress(t('Rendering page {page} of {count}', { page: i + 1, count: pages.length }), i / pages.length)
       const page = file.loadPage(p)
       const suffix = pageSuffix(i, pages.length)
       if (to === 'svg') {
@@ -197,7 +198,7 @@ const pandoc: Run = async (doc, from, to, _options, progress) => {
   const { createPandocInstance } = await import('pandoc-wasm/core')
   pandocReady ??= wasm(pandocWasm, 'markup', progress).then((b) => createPandocInstance(b.buffer))
   const instance = await pandocReady
-  progress('Converting document')
+  progress(t('Converting document'))
   let input = doc.data
   if (from === 'txt') {
     // Pandoc has no plain text reader, and its Markdown reader would eat characters such as * and #.
@@ -229,12 +230,12 @@ const pandoc: Run = async (doc, from, to, _options, progress) => {
     { input },
   )
   const result = files[`output.${to}`] as Blob | undefined
-  if (!result) throw new Error(stderr.trim().split('\n')[0] || 'The document could not be read')
+  if (!result) throw new Error(stderr.trim().split('\n')[0] || t('The document could not be read'))
   return [output(doc, to, result)]
 }
 
 const sevenzip: Run = async (doc, from, to, options, progress) => {
-  progress('Unpacking archive')
+  progress(t('Unpacking archive'))
   const { default: load } = await import('7z-wasm')
   const wasmBinary = (await wasm(sevenZipWasm, 'archive', progress)).buffer
   const log: string[] = []
@@ -268,13 +269,13 @@ const sevenzip: Run = async (doc, from, to, options, progress) => {
   if (!files('/out').length)
     throw new Error(
       log.some((l) => /wrong password|encrypted/i.test(l))
-        ? 'This archive needs the right password. Add it under Options.'
-        : 'This archive could not be read',
+        ? t('This archive needs the right password. Add it under Options.')
+        : t('This archive could not be read'),
     )
   const problem = log.find((l) => /wrong password|^ERROR/i.test(l))
   if (problem) throw new Error(problem.replace(/^ERROR:\s*/i, ''))
 
-  progress('Packing archive')
+  progress(t('Packing archive'))
   const compressor = { tgz: 'gzip', tbz2: 'bzip2', txz: 'xz', 'tar.7z': '7z' }[to]
   const type = compressor ? 'tar' : to === 'jar' ? 'zip' : to
   // 7-Zip picks the extension, so the result gets a folder of its own.
@@ -286,13 +287,13 @@ const sevenzip: Run = async (doc, from, to, options, progress) => {
     run('a', `-t${compressor}`, '/packed/result', tar, '-y')
   }
   const [result] = files('/packed')
-  if (!result) throw new Error(log.find((l) => /error/i.test(l)) ?? 'The archive could not be written')
+  if (!result) throw new Error(log.find((l) => /error/i.test(l)) ?? t('The archive could not be written'))
   return [output(doc, to, FS.readFile(`/packed/${result}`) as Uint8Array<ArrayBuffer>)]
 }
 
 const isCff = (font: ArrayBuffer) => new DataView(font).getUint32(0) === 0x4f54544f // "OTTO"
 const fonts: Run = async (doc, from, to, _options, progress) => {
-  progress('Converting font')
+  progress(t('Converting font'))
   const fontEditor = await import('fonteditor-core')
   const { createFont, woff2 } = fontEditor
   // Exported, but missing from the package's types.
@@ -341,7 +342,7 @@ const fonts: Run = async (doc, from, to, _options, progress) => {
 }
 
 const trace: Run = async (doc, _from, to, _options, progress) => {
-  progress('Tracing outlines')
+  progress(t('Tracing outlines'))
   const { default: tracer } = await import('imagetracerjs')
   const bitmap = await createImageBitmap(doc.data)
   // shortcut: tracing cost grows with pixels, so large pictures are traced at 1600 px. Raise it if detail is missed.
@@ -369,6 +370,7 @@ const ENGINES: Record<string, Run> = { magick, mupdf, pandoc, sevenzip, fonts, t
 self.onmessage = async ({ data: job }: MessageEvent<WorkerJob>) => {
   const reply = (message: WorkerReply) => self.postMessage(message)
   const progress: Progress = (message, ratio) => reply({ id: job.id, type: 'progress', message, ratio })
+  setLocale(job.locale)
   try {
     if (job.engine === 'mupdf') RGB = (await loadMupdf(progress)).ColorSpace.DeviceRGB
     if (job.engine === 'merge') return reply({ id: job.id, type: 'done', docs: await mergePdfs(job.docs, progress) })
@@ -379,6 +381,6 @@ self.onmessage = async ({ data: job }: MessageEvent<WorkerJob>) => {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     // ImageMagick appends its temporary file and source line.
-    reply({ id: job.id, type: 'error', message: message.replace(/\s*`[^`]*' @ .*$/s, '') || 'The file could not be read' })
+    reply({ id: job.id, type: 'error', message: message.replace(/\s*`[^`]*' @ .*$/s, '') || t('The file could not be read') })
   }
 }

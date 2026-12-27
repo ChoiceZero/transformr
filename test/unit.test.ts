@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { ffmpegArgs } from '../src/ffmpeg-args.ts'
 import { canRead, canWrite, CATEGORIES, extension, route, targets } from '../src/formats.ts'
+import { preferredLocale } from '../src/i18n.ts'
 import { pageList } from '../src/pages.ts'
+import { PRIVACY } from '../src/privacy-text.ts'
+import { STRINGS } from '../src/strings.ts'
 import { fetchBlob, UNREACHABLE } from '../src/load.ts'
 import { decode, parseCsv } from '../src/text.ts'
+import { compareVersions, newer } from '../src/update.ts'
 
 const engines = (from: string, to: string, ocr = false) => route(from, to, ocr)?.map((s) => `${s.engine}:${s.to}`).join(' ')
 
@@ -89,4 +95,43 @@ test('a failed engine download says the site may be out of reach', async () => {
   } finally {
     globalThis.fetch = real
   }
+})
+
+test('translations keep their placeholders', () => {
+  const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join()
+  for (const [english, rows] of Object.entries(STRINGS))
+    for (const row of rows) assert.equal(holes(row), holes(english), english)
+})
+
+test('every string the interface asks for is translated', () => {
+  const src = new URL('../src/', import.meta.url)
+  const code = readdirSync(src).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(new URL(f, src), 'utf8')).join('\n')
+  for (const [, , text] of code.matchAll(/\bt\((['"])((?:(?!\1).)+)\1/g)) assert.ok(STRINGS[text], text)
+  for (const name of Object.keys(CATEGORIES)) assert.ok(STRINGS[name], name)
+})
+
+test('the language follows the saved choice, then the system', () => {
+  assert.equal(preferredLocale(null, ['pt-BR', 'en']), 'pt')
+  assert.equal(preferredLocale('de', ['fr']), 'de')
+  assert.equal(preferredLocale(null, ['ja']), 'en')
+})
+
+test('PRIVACY.md and the privacy page say the same', () => {
+  const md = readFileSync(new URL('../PRIVACY.md', import.meta.url), 'utf8')
+  for (const [heading, text] of PRIVACY) assert.ok(md.includes(heading) && md.includes(text), heading)
+})
+
+test('the page policy allows the theme script', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  const script = html.match(/<script>(.*?)<\/script>/s)![1]
+  assert.ok(html.includes(`'sha256-${createHash('sha256').update(script).digest('base64')}'`))
+})
+
+test('updates are offered in order, prereleases only to prerelease builds', () => {
+  assert.equal(compareVersions('v0.0.10', '0.0.9'), 1)
+  assert.equal(compareVersions('0.1.0-beta.2', '0.1.0'), -1)
+  const releases = ['v0.1.0', 'v0.2.0-beta.1'].map((tag_name) => ({ tag_name, html_url: '', draft: false, prerelease: tag_name.includes('-') }))
+  assert.equal(newer('0.0.1', releases)?.tag_name, 'v0.1.0')
+  assert.equal(newer('0.1.0-beta.1', releases)?.tag_name, 'v0.2.0-beta.1')
+  assert.equal(newer('0.1.0', releases), undefined)
 })
