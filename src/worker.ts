@@ -9,6 +9,7 @@ import type { Document, Matrix, PDFDocument } from 'mupdf'
 import { baseName } from './formats'
 import { setLocale, t } from './i18n'
 import { fetchBlob, type Progress } from './load'
+import { readModel, writeModel } from './model'
 import { pageList } from './pages'
 import { decode, escape, parseCsv, tableHtml } from './text'
 import type { Doc, Options, WorkerJob, WorkerReply } from './types'
@@ -354,6 +355,45 @@ const trace: Run = async (doc, _from, to, _options, progress) => {
   return [output(doc, to, tracer.imagedataToSVG(pixels, { viewbox: true, numberofcolors: 16, pathomit: 8 }))]
 }
 
+/** The model code speaks English: translate what it throws. */
+const translated = (e: unknown) => {
+  throw new Error(t(e instanceof Error ? e.message : String(e)))
+}
+
+const picture: Run = async (doc, _from, to, options, progress) => {
+  progress(t('Building the 3D model'))
+  const { relief, DETAIL } = await import('./relief')
+  const pixels = async (data: Blob, size?: { width: number; height: number }) => {
+    const bitmap = await createImageBitmap(data).catch(() => {
+      throw new Error(t('This picture could not be read'))
+    })
+    const scale = Math.min(1, DETAIL[options.detail ?? ''] / Math.max(bitmap.width, bitmap.height))
+    const width = size?.width ?? Math.max(1, Math.round(bitmap.width * scale))
+    const height = size?.height ?? Math.max(1, Math.round(bitmap.height * scale))
+    const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+    return ctx.getImageData(0, 0, width, height)
+  }
+  const image = await pixels(doc.data)
+  const overlay = options.keepColors && options.overlay ? await pixels(options.overlay, image) : undefined
+  try {
+    return [output(doc, to, writeModel(to, relief(image, options, overlay), options))]
+  } catch (e) {
+    return translated(e)
+  }
+}
+
+const model: Run = async (doc, from, to, options, progress) => {
+  progress(t('Converting the 3D model'))
+  const data = await bytes(doc.data)
+  try {
+    return [output(doc, to, writeModel(to, readModel(from, data), options))]
+  } catch (e) {
+    return translated(e)
+  }
+}
+
 /** Joins the one-page PDFs that OCR produces. */
 async function mergePdfs(docs: Doc[], progress: Progress): Promise<Doc[]> {
   const mu = await loadMupdf(progress)
@@ -365,7 +405,7 @@ async function mergePdfs(docs: Doc[], progress: Progress): Promise<Doc[]> {
   return [{ name: docs[0].name, data: new Blob([merged.saveToBuffer('compress').asUint8Array().slice()]) }]
 }
 
-const ENGINES: Record<string, Run> = { magick, mupdf, pandoc, sevenzip, fonts, trace }
+const ENGINES: Record<string, Run> = { magick, mupdf, pandoc, sevenzip, fonts, trace, relief: picture, mesh: model }
 
 self.onmessage = async ({ data: job }: MessageEvent<WorkerJob>) => {
   const reply = (message: WorkerReply) => self.postMessage(message)
