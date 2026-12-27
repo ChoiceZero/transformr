@@ -29,9 +29,9 @@ jobs:
       - run: npm run build:pages
       - name: Convert files as on GitHub Pages, in a subfolder and without isolation headers
         run: |
-          mkdir site
-          ln -s ../dist site/transformr
-          python3 -m http.server 8080 --directory site 2> /dev/null &
+          mkdir served
+          ln -s ../dist served/transformr
+          python3 -m http.server 8080 --directory served 2> /dev/null &
           curl --silent --fail --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/transformr/
           URL=http://localhost:8080/transformr/ npm run test:e2e
       - name: Add the website at /about/
