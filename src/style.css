@@ -187,6 +187,8 @@ select {
 .toggle { display: flex; align-items: center; align-self: end; gap: 0.5rem; height: 2rem; font-size: 0.8125rem; }
 .toggle input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--primary); }
 .share { margin: 0 1rem 1rem; }
+.fallback { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 1rem 1rem; color: var(--muted); font-size: 0.75rem; }
+.fallback a { color: inherit; text-underline-offset: 3px; }
 
 .formats { display: grid; gap: 1.5rem; margin-top: 2.5rem; }
 .formats:has(section + section) { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1.5rem 2rem; }

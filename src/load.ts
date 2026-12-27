@@ -7,6 +7,9 @@ const listeners = new Map<string, Progress>()
 let bytes = 0
 let active = 0
 
+/** Ends every failed download, so the page knows to offer other ways to convert. */
+export const UNREACHABLE = 'You may be offline, or this site has used up its monthly traffic.'
+
 /** Downloads an engine file once per page, reporting megabytes as they arrive. */
 export function fetchBlob(url: string, label: string, progress: Progress): Promise<Blob> {
   listeners.set(url, progress)
@@ -14,7 +17,11 @@ export function fetchBlob(url: string, label: string, progress: Progress): Promi
   if (!blob) {
     if (!active) bytes = 0
     active++
-    blob = download(url, label).finally(() => active--)
+    blob = download(url, label)
+      .catch((e: Error) => {
+        throw new Error(`Could not load the ${label} engine (${e.message}). ${UNREACHABLE}`)
+      })
+      .finally(() => active--)
     blob.catch(() => pending.delete(url))
     pending.set(url, blob)
   }
@@ -23,7 +30,7 @@ export function fetchBlob(url: string, label: string, progress: Progress): Promi
 
 async function download(url: string, label: string) {
   const res = await fetch(url)
-  if (!res.ok || !res.body) throw new Error(`Could not load the ${label} engine (HTTP ${res.status})`)
+  if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
   let last = 0
   const chunks: Uint8Array<ArrayBuffer>[] = []
   const body = url.endsWith('.gz') ? res.body.pipeThrough(new DecompressionStream('gzip')) : res.body

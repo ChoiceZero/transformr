@@ -1,5 +1,6 @@
 // Engines that run synchronously, kept off the UI thread.
 import sevenZipWasm from '7z-wasm/7zz.wasm?url'
+import mupdfWasm from '../node_modules/mupdf/dist/mupdf-wasm.wasm?url'
 import magickWasm from '@imagemagick/magick-wasm/magick.wasm?url'
 import pandocWasm from 'pandoc-wasm/pandoc.wasm?url'
 import woff2Wasm from '../node_modules/fonteditor-core/woff2/woff2.wasm?url'
@@ -22,6 +23,13 @@ const output = (doc: Doc, to: string, data: BlobPart, suffix = ''): Doc => ({
 })
 const pageSuffix = (i: number, count: number) =>
   count > 1 ? `-${String(i + 1).padStart(String(count).length, '0')}` : ''
+
+/** Downloads MuPDF like the other engines. Left to itself, a failed download ends in an unreadable error. */
+async function loadMupdf(progress: Progress) {
+  const scope = globalThis as unknown as { $libmupdf_wasm_Module?: { wasmBinary: Uint8Array } }
+  scope.$libmupdf_wasm_Module ??= { wasmBinary: await wasm(mupdfWasm, 'PDF', progress) }
+  return import('mupdf')
+}
 
 const MULTI_FRAME = ['gif', 'webp', 'tiff', 'pdf', 'apng', 'mng']
 // Later "frames" of these are layers or thumbnails, not pages.
@@ -80,7 +88,7 @@ const magick: Run = async (doc, from, to, options, progress) => {
 
 const mupdf: Run = async (doc, from, to, options, progress) => {
   progress('Loading PDF engine')
-  const mu = await import('mupdf')
+  const mu = await loadMupdf(progress)
   const magic = ({ ai: 'pdf', prc: 'mobi' })[from] ?? from
   const file = mu.Document.openDocument(await bytes(doc.data), `file.${magic}`)
   try {
@@ -346,8 +354,8 @@ const trace: Run = async (doc, _from, to, _options, progress) => {
 }
 
 /** Joins the one-page PDFs that OCR produces. */
-async function mergePdfs(docs: Doc[]): Promise<Doc[]> {
-  const mu = await import('mupdf')
+async function mergePdfs(docs: Doc[], progress: Progress): Promise<Doc[]> {
+  const mu = await loadMupdf(progress)
   const merged = new mu.PDFDocument()
   for (const doc of docs) {
     const source = mu.Document.openDocument(await bytes(doc.data), 'application/pdf') as PDFDocument
@@ -362,8 +370,8 @@ self.onmessage = async ({ data: job }: MessageEvent<WorkerJob>) => {
   const reply = (message: WorkerReply) => self.postMessage(message)
   const progress: Progress = (message, ratio) => reply({ id: job.id, type: 'progress', message, ratio })
   try {
-    if (job.engine === 'mupdf') RGB = (await import('mupdf')).ColorSpace.DeviceRGB
-    if (job.engine === 'merge') return reply({ id: job.id, type: 'done', docs: await mergePdfs(job.docs) })
+    if (job.engine === 'mupdf') RGB = (await loadMupdf(progress)).ColorSpace.DeviceRGB
+    if (job.engine === 'merge') return reply({ id: job.id, type: 'done', docs: await mergePdfs(job.docs, progress) })
     const docs: Doc[] = []
     for (const doc of job.docs)
       docs.push(...(await ENGINES[job.engine](doc, job.from, job.to, job.options, progress)))

@@ -47,7 +47,9 @@ tests and deploys the site, with all formats. To deploy without a push, run the 
 A fork works the same way, once its `repository` in `package.json` points to its own source.
 
 GitHub allows about 100 GB of traffic a month. A visitor downloads each engine only when a conversion first needs it, and
-the largest, LibreOffice, is 77 MB there.
+the largest, LibreOffice, is 77 MB there. When an engine cannot be downloaded, the app offers to try again and links to
+the desktop app and to hosting your own copy. If GitHub takes the whole site down, only visitors who already have it
+cached see this.
 
 ### File sizes
 
