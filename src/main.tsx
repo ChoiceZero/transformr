@@ -7,10 +7,12 @@ import {
 } from 'lucide'
 import { render } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { repository } from '../package.json'
 import { About } from './about'
 import { cancel, convert, zip } from './convert'
 import { baseName, canRead, canWrite, CATEGORIES, categoryOf, extension, targets } from './formats'
 import { Icon } from './icons'
+import { UNREACHABLE } from './load'
 import { fieldsFor, keepValid, OptionsPanel } from './options'
 import type { Doc, Options } from './types'
 
@@ -207,6 +209,7 @@ function App() {
                       onPick={() => setPicking(item.id)}
                       onToggle={() => setOpen(open === item.id ? null : item.id)}
                       onRemove={() => remove(item)}
+                      onRetry={() => update(item.id, { status: 'queued', message: 'Waiting' })}
                       onOptions={(options) => {
                         forget(item)
                         update(item.id, { options, status: 'ready', results: undefined, message: undefined })
@@ -258,9 +261,9 @@ function App() {
   )
 }
 
-function Row({ item, open, similar, onPick, onToggle, onRemove, onOptions, onShare }: {
+function Row({ item, open, similar, onPick, onToggle, onRemove, onRetry, onOptions, onShare }: {
   item: Item; open: boolean; similar: number
-  onPick(): void; onToggle(): void; onRemove(): void; onOptions(options: Options): void; onShare(): void
+  onPick(): void; onToggle(): void; onRemove(): void; onRetry(): void; onOptions(options: Options): void; onShare(): void
 }) {
   const active = item.status === 'working' || item.status === 'queued'
   const adjustable = item.to && fieldsFor(item.from, item.to, item.options).length > 0
@@ -293,6 +296,15 @@ function Row({ item, open, similar, onPick, onToggle, onRemove, onOptions, onSha
         ) : <span class="icon" />}
         <button class="ghost icon" aria-label={`Remove ${item.file.name}`} title="Remove" onClick={onRemove}><Icon node={X} /></button>
       </div>
+      {item.status === 'failed' && item.message?.endsWith(UNREACHABLE) && (
+        <p class="fallback">
+          <button class="outline" onClick={onRetry}>Try again</button>
+          <span>
+            Or convert without this site: <a href={`${repository}/releases`} target="_blank" rel="noreferrer">get the desktop app</a>{' '}
+            or <a href={`${repository}#host-it`} target="_blank" rel="noreferrer">host your own copy</a>.
+          </span>
+        </p>
+      )}
       {item.status === 'working' && (
         <progress aria-label={`Converting ${item.file.name}`} value={item.ratio} max={1} />
       )}

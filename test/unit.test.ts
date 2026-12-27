@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { ffmpegArgs } from '../src/ffmpeg-args.ts'
 import { canRead, canWrite, CATEGORIES, extension, route, targets } from '../src/formats.ts'
 import { pageList } from '../src/pages.ts'
+import { fetchBlob, UNREACHABLE } from '../src/load.ts'
 import { decode, parseCsv } from '../src/text.ts'
 
 const engines = (from: string, to: string, ocr = false) => route(from, to, ocr)?.map((s) => `${s.engine}:${s.to}`).join(' ')
@@ -77,4 +78,15 @@ test('text encodings', async () => {
   assert.equal(await decode(new Blob([Buffer.from(little).swap16()])), text)
   assert.equal(await decode(new Blob([text])), text)
   assert.equal(await decode(new Blob([Buffer.from(text, 'latin1')])), text)
+})
+
+test('a failed engine download says the site may be out of reach', async () => {
+  const real = globalThis.fetch
+  globalThis.fetch = async () => new Response('', { status: 429 })
+  try {
+    await assert.rejects(fetchBlob('engine.wasm', 'image', () => {}), (e: Error) =>
+      e.message.includes('HTTP 429') && e.message.endsWith(UNREACHABLE))
+  } finally {
+    globalThis.fetch = real
+  }
 })
