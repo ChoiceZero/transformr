@@ -46,6 +46,10 @@ function createWindow() {
 
 app.whenReady().then(() => {
   protocol.handle('app', async (request) => {
+    // Update checks: the page may only ask its own origin, so the shell asks GitHub for it, and only when told to.
+    if (new URL(request.url).pathname === '/releases.json')
+      return net.fetch('https://api.github.com/repos/ChoiceZero/transformr/releases')
+        .catch(() => new Response(null, { status: 502 }))
     const path = normalize(join(root, decodeURIComponent(new URL(request.url).pathname)))
     if (!path.startsWith(root + sep)) return new Response(null, { status: 404 })
     const file = await net.fetch(pathToFileURL(path).href).catch(() => null)

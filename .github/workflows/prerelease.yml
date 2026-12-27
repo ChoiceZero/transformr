@@ -1,0 +1,29 @@
+name: Prerelease
+
+# Started by hand: Actions > Prerelease > Run workflow. The version comes from the git tags.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+  pull-requests: read
+  packages: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+
+concurrency:
+  group: release-prerelease
+
+jobs:
+  prerelease:
+    uses: ./.github/workflows/build-release.yml
+    with:
+      channel: beta
+      bump: ${{ inputs.bump }}

@@ -9,7 +9,10 @@ and the page's security policy stops it from contacting any other server.
 
 It reads 282 formats and writes 157, across images, video, audio, documents, spreadsheets, presentations, ebooks,
 vector art, archives and fonts. It also reads text from pictures and scanned PDFs, in English, Spanish, French,
-German, Italian and Portuguese.
+German, Italian and Portuguese. The interface comes in the same six languages.
+
+[Open it](https://choicezero.github.io/transformr/) · [Website](https://choicezero.github.io/transformr/about/) ·
+[Releases](https://github.com/ChoiceZero/transformr/releases) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md)
 
 | Choose a format | Set options | On a phone |
 | --- | --- | --- |
@@ -21,7 +24,17 @@ German, Italian and Portuguese.
 ChromeOS or any desktop. After the first visit it opens offline, and each engine works offline once it has been used.
 
 **On Windows, macOS or Linux.** Download an installer from Releases. It contains every engine, so it never needs a
-connection. The builds are not signed yet, so Windows and macOS ask for confirmation the first time.
+connection.
+
+| System | File |
+| --- | --- |
+| Windows x64, ARM64 | `transformr-…-win-x64.exe`, `…-win-arm64.exe` |
+| macOS Apple silicon, Intel | `…-mac-arm64.dmg`, `…-mac-x64.dmg` |
+| Linux x64, ARM64 | `.AppImage` or `.deb` |
+
+The builds are not signed yet, so Windows and macOS ask for confirmation the first time. On macOS, open the app once,
+then allow it under **System Settings > Privacy & Security**. On Windows, choose **More info > Run anyway**. See
+[docs/signing.md](docs/signing.md) for signing and for checking where a download was built.
 
 ## Host it
 
@@ -111,7 +124,15 @@ source of each engine. Updating an engine that has a file there stops the build 
 
 ## Release
 
-Push a tag such as `v1.0.0`. CI builds and tests the installers on all three systems, then publishes a release and the
-server image.
+Run **Actions > Release > Run workflow**. It tests, picks the next version from the git tags (the first is `v0.1.0`),
+builds the installers and the server image, and publishes them with notes listing the merged pull requests. **bump**
+raises the minor or major number instead of the patch. **Prerelease** does the same for a `-beta.N` version, which does
+not move the image's `latest` tag. The version in `package.json` is only for local builds.
+
+## Support
+
+[GitHub Sponsors](https://github.com/sponsors/ChoiceZero) · [Buy Me a Coffee](https://buymeacoffee.com/choicezero)
+
+Developed with ❤️ (love) in the Basque Country, Spain, by [ChoiceZero](https://github.com/ChoiceZero).
 
 The interface follows [T3 Code](https://t3.codes).

@@ -34,6 +34,8 @@ jobs:
           python3 -m http.server 8080 --directory site 2> /dev/null &
           curl --silent --fail --output /dev/null --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/transformr/
           URL=http://localhost:8080/transformr/ npm run test:e2e
+      - name: Add the website at /about/
+        run: node site/build.mjs dist/about
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:

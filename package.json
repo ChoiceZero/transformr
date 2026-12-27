@@ -4,8 +4,22 @@
   "private": true,
   "type": "module",
   "description": "Convert files on your own machine, without uploading them.",
-  "author": "Transformr",
+  "author": {
+    "name": "ChoiceZero",
+    "url": "https://github.com/ChoiceZero"
+  },
   "license": "GPL-3.0-or-later",
+  "homepage": "https://choicezero.github.io/transformr/about/",
+  "funding": [
+    {
+      "type": "GitHub Sponsors",
+      "url": "https://github.com/sponsors/ChoiceZero"
+    },
+    {
+      "type": "Buy Me a Coffee",
+      "url": "https://buymeacoffee.com/choicezero"
+    }
+  ],
   "repository": "https://github.com/ChoiceZero/transformr",
   "main": "desktop/main.js",
   "scripts": {

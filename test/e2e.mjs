@@ -70,7 +70,7 @@ if (executablePath) {
   }
   const browser = await chromium.launch({ channel: 'chrome' })
   const open = async () => {
-    const page = await browser.newPage()
+    const page = await browser.newPage({ locale: 'en-US' })
     monitor(page, target)
     await page.goto(target)
     return page
