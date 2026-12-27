@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:pages": "tsc && vite build --mode pages && gzip -9 dist/assets/soffice-*.wasm dist/assets/soffice-*.data",
     "preview": "vite preview",
     "test": "node --test test/unit.test.ts",
     "test:e2e": "node test/e2e.mjs",
