@@ -322,12 +322,26 @@ function glb(parts: Part[], options: ModelOptions) {
 
 // ---------- reading ----------
 
+/** Colours are written from 0 to 1 or from 0 to 255, and the files do not say which. */
+const bytes = (colors: number[]) => (colors.some((c) => c > 1) ? colors : colors.map((c) => c * 255))
+
+/** A mirrored body has its triangles walked backwards, which turns it inside out. `m` is its 3x3 matrix. */
+const upright = (triangles: number[], m: number[]) =>
+  m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]) < 0
+    ? triangles.map((_, i) => triangles[i - (i % 3) + [0, 2, 1][i % 3]])
+    : triangles
+
 /** Files are untrusted: a triangle that points outside its vertices, or a number that is none, ends the reading. */
 function checked(parts: Part[]): Part[] {
   const solid = parts.filter((p) => p.triangles.length)
-  for (const { positions, triangles } of solid) {
+  const level = (c: number) => Math.min(255, Math.max(0, Math.round(c))) || 0
+  for (const part of solid) {
+    const { positions, triangles, colors, color } = part
     const count = positions.length / 3
     if (!triangles.every((v) => Number.isInteger(v) && v >= 0 && v < count) || !positions.every(Number.isFinite)) fail()
+    // Colours for only some of the vertices would end up on the wrong ones.
+    part.colors = colors?.length === positions.length ? colors.map(level) : undefined
+    part.color = color?.map(level) as Color | undefined
   }
   return solid.length ? solid : fail()
 }
@@ -378,7 +392,7 @@ function readStl(data: Uint8Array): Part[] {
       }
     }
   } else {
-    const corners = [...strFromU8(data).matchAll(/^\s*vertex\s+(\S+)\s+(\S+)\s+(\S+)/gm)]
+    const corners = [...strFromU8(data).matchAll(/^\s*vertex\s+(\S+)\s+(\S+)\s+(\S+)/gim)]
     if (corners.length % 3) fail()
     for (const [, x, y, z] of corners) mesh.corner(Number(x), Number(y), Number(z))
   }
@@ -398,7 +412,7 @@ function readObj(data: Uint8Array): Part[] {
     const [key, ...rest] = line.trim().split(/\s+/)
     if (key === 'v') {
       positions.push(Number(rest[0]), Number(rest[1]), Number(rest[2]))
-      if (rest.length >= 6) colors.push(...rest.slice(3, 6).map((c) => Math.round(Number(c) * 255)))
+      if (rest.length >= 6) colors.push(...rest.slice(3, 6).map(Number))
     } else if (key === 'o' || key === 'g') groups.push({ name: rest.join(' ') || 'model', faces: [] })
     else if (key === 'f') {
       // A negative number counts back from the vertices read so far.
@@ -408,7 +422,7 @@ function readObj(data: Uint8Array): Part[] {
       }))
     }
   }
-  const color = colors.length === positions.length
+  const color = colors.length === positions.length ? bytes(colors) : undefined
   return groups.filter((g) => g.faces.length).map(({ name, faces }) => {
     const part: Part = { name, positions: [], triangles: [], colors: color ? [] : undefined }
     const seen = new Map<number, number>()
@@ -418,7 +432,7 @@ function readObj(data: Uint8Array): Part[] {
       if (own === undefined) {
         seen.set(v, (own = part.positions.length / 3))
         part.positions.push(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2])
-        part.colors?.push(colors[v * 3], colors[v * 3 + 1], colors[v * 3 + 2])
+        part.colors?.push(color![v * 3], color![v * 3 + 1], color![v * 3 + 2])
       }
       part.triangles.push(own)
     }
@@ -474,6 +488,7 @@ function readPly(data: Uint8Array): Part[] {
       part.positions.push(values.x, values.y, values.z)
       if (values.red !== undefined) (part.colors ??= []).push(values.red, values.green, values.blue)
     }
+    if (part.colors && properties.some(([type, key]) => key === 'red' && /float|double/.test(type))) part.colors = bytes(part.colors)
   }
   return [part]
 }
@@ -488,8 +503,9 @@ function readOff(data: Uint8Array): Part[] {
   for (let v = 0; v < vertices; v++) {
     const n = lines[row++].split(/\s+/).map(Number)
     part.positions.push(n[0], n[1], n[2])
-    if (magic[1]) (part.colors ??= []).push(...n.slice(3, 6).map((c) => Math.round(c)))
+    if (magic[1]) (part.colors ??= []).push(...n.slice(3, 6))
   }
+  if (part.colors) part.colors = bytes(part.colors)
   for (let f = 0; f < faces; f++) {
     const [count, ...rest] = lines[row++].split(/\s+/).map(Number)
     fan(part.triangles, rest.slice(0, count))
@@ -592,7 +608,7 @@ function read3mf(data: Uint8Array): Part[] {
       for (let i = 0; i < source.length; i += 3)
         for (let k = 0; k < 3; k++)
           positions[i + k] = (source[i] * at[k] + source[i + 1] * at[3 + k] + source[i + 2] * at[6 + k] + at[9 + k]) * scale
-      parts.push({ ...object.part, positions })
+      parts.push({ ...object.part, positions, triangles: upright(object.part.triangles, at) })
     }
     for (const component of object.components) place(component.key, compose(component.matrix, at), depth + 1)
   }
@@ -606,8 +622,8 @@ type Gltf = {
   nodes?: { mesh?: number; children?: number[]; matrix?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] }[]
   meshes: { name?: string; primitives: { attributes: Record<string, number>; indices?: number; mode?: number; material?: number }[] }[]
   materials?: { pbrMetallicRoughness?: { baseColorFactor?: number[] } }[]
-  accessors: { bufferView?: number; byteOffset?: number; componentType: number; count: number; type: string }[]
-  bufferViews: { byteOffset?: number; byteStride?: number }[]
+  accessors: { bufferView?: number; byteOffset?: number; componentType: number; count: number; type: string; normalized?: boolean }[]
+  bufferViews: { buffer?: number; byteOffset?: number; byteStride?: number }[]
 }
 
 // glTF matrices are 4x4, column by column.
@@ -629,17 +645,18 @@ function readGlb(data: Uint8Array): Part[] {
   const length = view.getUint32(12, true)
   const gltf = JSON.parse(strFromU8(data.subarray(20, 20 + length))) as Gltf
   const bin = 28 + length
-  const read = (index: number): { values: number[]; width: number } => {
+  const read = (index: number, color = false): { values: number[]; width: number } => {
     const a = gltf.accessors[index]
     const width = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type] ?? fail()
-    const [size, get, max] = ({ 5121: [1, 'getUint8', 255], 5123: [2, 'getUint16', 65535], 5125: [4, 'getUint32', 1], 5126: [4, 'getFloat32', 1] } as const)[a.componentType as 5121] ?? fail()
+    const [size, get, max] = ({ 5120: [1, 'getInt8', 127], 5122: [2, 'getInt16', 32767], 5121: [1, 'getUint8', 255], 5123: [2, 'getUint16', 65535], 5125: [4, 'getUint32', 1], 5126: [4, 'getFloat32', 1] } as const)[a.componentType as 5121] ?? fail()
     const from = gltf.bufferViews[a.bufferView!]
     const stride = from.byteStride ?? size * width
-    if (!(a.count <= data.length)) fail()
+    // Other buffers are separate files, or hold compressed data.
+    if (from.buffer || !(a.count <= data.length)) fail()
     const values: number[] = []
     for (let i = 0; i < a.count; i++)
       for (let k = 0; k < width; k++) values.push((view[get] as (at: number, little: boolean) => number).call(view, bin + (from.byteOffset ?? 0) + (a.byteOffset ?? 0) + i * stride + k * size, true))
-    return { values: max > 1 && a.type !== 'SCALAR' ? values.map((v) => v / max) : values, width }
+    return { values: max > 1 && (a.normalized || color) ? values.map((v) => v / max) : values, width }
   }
   const parts: Part[] = []
   let visited = 0
@@ -649,16 +666,23 @@ function readGlb(data: Uint8Array): Part[] {
     const at = multiply(parent, nodeMatrix(node))
     const mesh = node.mesh === undefined ? undefined : gltf.meshes[node.mesh]
     for (const primitive of mesh?.primitives ?? []) {
-      if ((primitive.mode ?? 4) !== 4) continue
+      const mode = primitive.mode ?? 4
+      // Points and lines have no surface.
+      if (mode < 4) continue
       const source = read(primitive.attributes.POSITION).values
       const part: Part = { name: mesh!.name || 'model', positions: [], triangles: [] }
       for (let i = 0; i < source.length; i += 3) {
         const [x, y, z] = [0, 1, 2].map((k) => (source[i] * at[k] + source[i + 1] * at[4 + k] + source[i + 2] * at[8 + k] + at[12 + k]) * 1000)
         part.positions.push(x, -z, y)
       }
-      part.triangles = primitive.indices === undefined ? source.flatMap((_, i) => (i % 3 ? [] : [i / 3])) : read(primitive.indices).values
+      let corners = primitive.indices === undefined ? source.flatMap((_, i) => (i % 3 ? [] : [i / 3])) : read(primitive.indices).values
+      // Strips: every corner makes a triangle with the two before it, and every other one runs backwards.
+      if (mode === 5) corners = corners.flatMap((v, i, all) => (i < 2 ? [] : i % 2 ? [all[i - 1], all[i - 2], v] : [all[i - 2], all[i - 1], v]))
+      if (mode === 6) fan(part.triangles, corners)
+      else part.triangles = corners
+      part.triangles = upright(part.triangles, [at[0], at[1], at[2], at[4], at[5], at[6], at[8], at[9], at[10]])
       if (primitive.attributes.COLOR_0 !== undefined) {
-        const { values, width } = read(primitive.attributes.COLOR_0)
+        const { values, width } = read(primitive.attributes.COLOR_0, true)
         part.colors = []
         for (let i = 0; i < values.length; i += width) part.colors.push(srgb(values[i]), srgb(values[i + 1]), srgb(values[i + 2]))
       } else {

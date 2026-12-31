@@ -2,7 +2,7 @@
 
 This is a summary of what the app does with data. It is not legal advice.
 
-## Your files on this device are untouched. Reload the app and add them again.
+## Your files
 
 Files are converted on your device. They are never uploaded, and the page’s security policy stops it from contacting other servers.
 

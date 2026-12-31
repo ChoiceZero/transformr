@@ -13,7 +13,7 @@ import type Tesseract from 'tesseract.js'
 import { ffmpegArgs } from './ffmpeg-args'
 import { baseName, route, type Engine, type Step } from './formats'
 import { locale, t } from './i18n'
-import { fetchBlob, type Progress } from './load'
+import { fetchBlob, loadError, type Progress } from './load'
 import { decode, parseCsv, tableHtml } from './text'
 import type { Doc, Options, WorkerReply } from './types'
 
@@ -34,7 +34,8 @@ export function cancel() {
 const cancellable = <T,>(work: Promise<T>, stop: () => void) =>
   new Promise<T>((resolve, reject) => {
     running = { reject, stop }
-    work.then(resolve, reject)
+    // Some engines fail with plain text. The page expects errors.
+    work.then(resolve, (e) => reject(e instanceof Error ? e : new Error(String(e))))
   }).finally(() => (running = undefined))
 
 /** Converts a file. `data` is the download: the result itself, or a ZIP when there are several. */
@@ -133,6 +134,8 @@ async function media(doc: Doc, { from, to }: Step, options: Options, progress: P
     f.off('progress', onProgress)
     await f.deleteFile(`/out.${to}`).catch(() => {})
     await f.unmount('/in').catch(() => {})
+    // A crash ends the engine, so the next file needs a new one.
+    if (!f.loaded && ffmpeg === engine) ffmpeg = undefined
   }
 }
 
@@ -243,9 +246,11 @@ async function ocr(docs: Doc[], to: string, options: Options, progress: Progress
     corePath: absolute(ocrCore),
     workerBlobURL: false,
     cacheMethod: 'none',
+    // Without this it also throws where nothing can catch it.
+    errorHandler: () => {},
     logger: (m) => m.status === 'recognizing text' &&
       progress(t('Reading page {page} of {count}', { page: page + 1, count: docs.length }), (page + m.progress) / docs.length),
-  })
+  }).catch((e) => { throw loadError('text recognition', String(e)) })
   try {
     // Stopped while loading: go no further, or the merge below would get in the way of the next conversion.
     if (cancelled) throw new DOMException('Cancelled', 'AbortError')

@@ -77,6 +77,7 @@ test('CSV', () => {
   assert.deepEqual(parseCsv('5" pipe;x\n6" pipe;y'), [['5" pipe', 'x'], ['6" pipe', 'y']])
   assert.deepEqual(parseCsv('a,b\n,'), [['a', 'b'], ['', '']])
   assert.deepEqual(parseCsv('a,b\n,\n'), [['a', 'b'], ['', '']])
+  assert.equal(parseCsv(`a,b\n"${'long ""text"" '.repeat(1e6)}",1`)[1][0].length, 12e6, 'huge cells')
 })
 
 test('text encodings', async () => {
@@ -86,6 +87,10 @@ test('text encodings', async () => {
   assert.equal(await decode(new Blob([Buffer.from(little).swap16()])), text)
   assert.equal(await decode(new Blob([text])), text)
   assert.equal(await decode(new Blob([Buffer.from(text, 'latin1')])), text)
+  const cyrillic = Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2])
+  assert.match(await decode(new Blob(['<meta charset="windows-1251">', cyrillic])), /Привет$/)
+  assert.match(await decode(new Blob(['<?xml version="1.0" encoding="windows-1251"?>', cyrillic])), /Привет$/)
+  assert.match(await decode(new Blob(['<meta charset="made-up">', Buffer.from('é', 'latin1')])), /é$/)
 })
 
 test('a failed engine download says the site may be out of reach', async () => {
@@ -154,6 +159,80 @@ test('every 3D format reads back what it writes', () => {
     }
   assert.throws(() => readModel('obj', Buffer.from('v 0 0 0\nf 1 2 3\n')), /could not be read/)
   assert.throws(() => readModel('stl', Buffer.from('nothing')), /could not be read/)
+})
+
+test('colors from 0 to 1 and from 0 to 255 both read right', () => {
+  const orange = [255, 128, 0]
+  const vertices = ['0 0 0', '1 0 0', '0 1 0']
+  const read = (format: string, ...lines: string[]) => readModel(format, Buffer.from(lines.join('\n')))[0]
+  const ply = (type: string, color: string) => read('ply', 'ply', 'format ascii 1.0', 'element vertex 3',
+    ...['x', 'y', 'z'].map((k) => `property float ${k}`), ...['red', 'green', 'blue'].map((k) => `property ${type} ${k}`),
+    'element face 1', 'property list uchar int vertex_indices', 'end_header', ...vertices.map((v) => `${v} ${color}`), '3 0 1 2')
+  for (const color of ['1 0.5 0', '255 128 0']) {
+    assert.deepEqual(read('off', 'COFF', '3 1 0', ...vertices.map((v) => `${v} ${color}`), '3 0 1 2').colors!.slice(0, 3), orange)
+    assert.deepEqual(read('obj', ...vertices.map((v) => `v ${v} ${color}`), 'f 1 2 3').colors!.slice(0, 3), orange)
+  }
+  assert.deepEqual(ply('float', '1 0.5 0').colors!.slice(0, 3), orange)
+  assert.deepEqual(ply('uchar', '1 1 0').colors!.slice(0, 3), [1, 1, 0])
+  // Colors for some vertices only cannot be told apart, so none are used.
+  assert.equal(read('off', 'COFF', '3 1 0', '0 0 0 255 0 0', '1 0 0', '0 1 0', '3 0 1 2').colors, undefined)
+})
+
+test('GLB files from other programs keep their size and their outside', () => {
+  const glb = writeModel('glb', [{ name: 'tetrahedron', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], triangles: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3] }])
+  const start = 20 + new DataView(glb.buffer).getUint32(12, true)
+  type Json = { nodes: object[]; accessors: object[]; bufferViews: object[]; meshes: { primitives: object[] }[] }
+  const read = (change: (json: Json) => void, binary = Buffer.from(glb.subarray(start))) => {
+    const json: Json = JSON.parse(Buffer.from(glb.subarray(20, start)).toString())
+    change(json)
+    const header = Buffer.from(JSON.stringify(json))
+    const file = Buffer.concat([glb.subarray(0, 20), header, binary])
+    file.writeUInt32LE(header.length, 12)
+    return readModel('glb', file)
+  }
+  const volume = ({ positions: p, triangles }: Part) => {
+    let sum = 0
+    for (let t = 0; t < triangles.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => p.slice(triangles[t + k] * 3, triangles[t + k] * 3 + 3))
+      sum += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
+    }
+    return sum
+  }
+  assert.ok(volume(read(() => {})[0]) > 0)
+  assert.ok(volume(read((json) => (json.nodes[0] = { mesh: 0, scale: [-1, 1, 1] }))[0]) > 0, 'a mirrored body is not inside out')
+
+  // Whole numbers are sizes as they are, unless the file says they are fractions of the largest one.
+  const whole = Buffer.from(glb.subarray(start))
+  ;[0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 3].forEach((v, i) => whole.writeUInt16LE(v, 8 + i * 2))
+  const largest = (normalized: boolean) =>
+    Math.max(...read((json) => Object.assign(json.accessors[0], { componentType: 5123, normalized }), whole)[0].positions)
+  assert.equal(largest(false), 3000)
+  assert.ok(Math.abs(largest(true) - 3000 / 65535) < 1e-9)
+
+  assert.throws(() => read((json) => Object.assign(json.bufferViews[0], { buffer: 1 })), /could not be read/)
+  const strip = read((json) => Object.assign(json.meshes[0].primitives[0], { mode: 5, indices: undefined }))[0]
+  assert.deepEqual(strip.triangles, [0, 1, 2, 2, 1, 3])
+  const fan = read((json) => Object.assign(json.meshes[0].primitives[0], { mode: 6, indices: undefined }))[0]
+  assert.deepEqual(fan.triangles, [0, 1, 2, 0, 2, 3])
+})
+
+test('the offline copy also covers a host that answers with errors', async () => {
+  const shell = 'https://host/app/'
+  const stored = new Map([[shell, 'cached page'], [`${shell}icon.svg`, 'cached icon']].map(([url, body]) => [url, new Response(body)]))
+  const cache = { match: async (key: Request | string) => stored.get(typeof key === 'string' ? key : key.url), put: async () => {} }
+  const listeners: Record<string, (event: object) => void> = {}
+  const code = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8')
+  new Function('location', 'addEventListener', 'caches', 'fetch', code)(
+    { href: `${shell}sw.js` }, (name: string, handler: (event: object) => void) => (listeners[name] = handler),
+    { open: async () => cache }, async () => new Response('host error', { status: 503 }))
+  const answer = async (request: object) => {
+    let response: Promise<Response> | undefined
+    listeners.fetch({ request, respondWith: (r: Promise<Response>) => (response = r), waitUntil: () => {} })
+    return (await response!).text()
+  }
+  assert.equal(await answer({ method: 'GET', mode: 'navigate', url: shell }), 'cached page')
+  assert.equal(await answer({ method: 'GET', mode: 'no-cors', url: `${shell}icon.svg` }), 'cached icon')
+  assert.equal(await answer({ method: 'GET', mode: 'no-cors', url: `${shell}icon-192.png` }), 'host error')
 })
 
 test('pictures and models become models, documents and videos do not', () => {

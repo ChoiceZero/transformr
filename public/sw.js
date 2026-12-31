@@ -22,16 +22,16 @@ addEventListener('fetch', (event) => {
 })
 
 async function page(event) {
-  try {
-    const response = await fetch(event.request)
-    // A full disk must not break the page itself.
-    event.waitUntil(saveShell(response.clone()).catch(() => {}))
-    return isolate(response)
-  } catch (error) {
+  const response = await fetch(event.request).catch((error) => error)
+  // A host that is down, or over its traffic limit, answers with an error page of its own.
+  if (response instanceof Error || response.status >= 400) {
     const cached = await (await caches.open(CACHE)).match(SHELL)
     if (cached) return cached
-    throw error
+    if (response instanceof Error) throw response
   }
+  // A full disk must not break the page itself.
+  event.waitUntil(saveShell(response.clone()).catch(() => {}))
+  return isolate(response)
 }
 
 /** Stores the page after the files it loads, so the cached page always works, even if an update is cut short. */
@@ -53,6 +53,7 @@ async function file(request, mustStore = false) {
   if (immutable && cached) return cached
   try {
     const response = isolate(await fetch(request))
+    if (response.status >= 400 && cached) return cached
     if (response.status === 200) {
       const stored = cache.put(request, response.clone())
       if (mustStore) await stored

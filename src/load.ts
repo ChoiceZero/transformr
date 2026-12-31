@@ -14,6 +14,9 @@ export const UNREACHABLE = 'You may be offline, or this site has used up its mon
 /** In any language: the user may have switched since the download failed. */
 export const unreachable = (message = '') => allOf(UNREACHABLE).some((end) => message.endsWith(end))
 
+export const loadError = (label: string, reason: string) =>
+  new Error(`${t('Could not load the {label} engine ({reason}).', { label: t(label), reason })} ${t(UNREACHABLE)}`)
+
 /** Downloads an engine file once per page, reporting megabytes as they arrive. */
 export function fetchBlob(url: string, label: string, progress: Progress): Promise<Blob> {
   listeners.set(url, progress)
@@ -23,7 +26,7 @@ export function fetchBlob(url: string, label: string, progress: Progress): Promi
     active++
     blob = download(url, label)
       .catch((e: Error) => {
-        throw new Error(`${t('Could not load the {label} engine ({reason}).', { label: t(label), reason: e.message })} ${t(UNREACHABLE)}`)
+        throw loadError(label, e.message)
       })
       .finally(() => active--)
     blob.catch(() => pending.delete(url))
