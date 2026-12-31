@@ -77,6 +77,7 @@ function App() {
   const [theme, setTheme] = useState((localStorage.getItem('theme') ?? '') as Theme)
   const [online, setOnline] = useState(navigator.onLine)
   const [release, setRelease] = useState<{ tag_name: string; html_url: string }>()
+  const [zipFailed, setZipFailed] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const busy = items.some((i) => i.status === 'working' || i.status === 'queued')
 
@@ -195,8 +196,11 @@ function App() {
     cancel()
   }
   const downloadAll = async () => {
+    const data = await zip(done.flatMap((i) => i.results!.docs)).catch((e) => console.error(e))
+    setZipFailed(!data)
+    if (!data) return
     const link = document.createElement('a')
-    link.href = URL.createObjectURL(await zip(done.flatMap((i) => i.results!.docs)))
+    link.href = URL.createObjectURL(data)
     link.download = 'transformr.zip'
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
@@ -258,6 +262,7 @@ function App() {
           )}
         </header>
         {!online && <p class="notice" role="status">{t('Offline. Engines you have used before still work.')}</p>}
+        {zipFailed && done.length > 1 && <p class="notice" role="alert">{t('These results do not fit in one ZIP. Download them one by one.')}</p>}
         {release && (
           <p class="notice" role="status">
             <a href={release.html_url} target="_blank" rel="noreferrer">{t('Version {version} is available.', { version: release.tag_name })}</a>

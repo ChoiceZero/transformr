@@ -1,10 +1,11 @@
 import { t } from './i18n.ts'
 /** Flattens SVG shapes into DXF polylines. The browser does the curve maths. */
 export function svgToDxf(source: string): string {
-  const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement as unknown as SVGSVGElement
-  if (svg.localName !== 'svg') throw new Error(t('This SVG could not be read'))
-  // The drawing has to be in the page to be measured, so drop everything that could run or load.
-  for (const el of svg.querySelectorAll('script,foreignObject,image,style,animate,set,animateTransform,animateMotion')) el.remove()
+  const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement as Element
+  if (!(svg instanceof SVGSVGElement)) throw new Error(t('This SVG could not be read'))
+  // The drawing has to be in the page to be measured, so drop everything that could run or load, and all that is not SVG.
+  for (const el of svg.querySelectorAll('*'))
+    if (!(el instanceof SVGElement) || el.matches('script,foreignObject,image,style,animate,set,animateTransform,animateMotion')) el.remove()
   for (const el of [svg, ...svg.querySelectorAll('*')])
     for (const { name, value } of [...el.attributes])
       if (/^on|^style$/i.test(name) || (/href$/i.test(name) && !value.startsWith('#'))) el.removeAttribute(name)

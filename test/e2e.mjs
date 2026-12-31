@@ -168,13 +168,18 @@ const flows = {
     assert.match((await convert('prices.csv', 'Item;Price\nTea;3\n', 'md')).toString(), /Tea\s+3/)
     assert.equal((await convert('prices.xls', xls, 'csv')).toString().trim(), csv.trim())
   },
-  async images(convert) {
+  async images(convert, page) {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><rect width="40" height="40" fill="#36c"/><circle cx="60" cy="20" r="15"/></svg>'
     assert.match((await convert('logo.svg', svg, 'dxf')).toString(), /POLYLINE[\s\S]*EOF/)
     const strokes = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"><defs><path id="a" d="M0 0L24 0m0 .1 24 0"/></defs><use href="#a" x="5"/><use href="#a" y="10"/></svg>'
     const dxf = (await convert('strokes.svg', strokes, 'dxf')).toString()
     assert.equal(dxf.match(/POLYLINE/g).length, 4, 'two strokes, used twice')
     assert.match(dxf, /VERTEX\n8\n0\n10\n53\.0000\n20\n39\.9000/, 'the first copy ends at 53, 0.1')
+    // Web page elements in a drawing must not act on the app: this one would open another page.
+    const hostile = svg.replace('<rect', '<meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=about:blank"/><rect')
+    assert.match((await convert('hostile.svg', hostile, 'dxf')).toString(), /POLYLINE/)
+    await page.waitForTimeout(500)
+    assert.notEqual(page.url(), 'about:blank')
     const square = await convert('logo.svg', svg, 'png', { Width: '200', Height: '200' })
     assert.deepEqual([square.readUInt32BE(16), square.readUInt32BE(20)], [200, 200], 'requested size')
     const png = await convert('logo.svg', svg, 'png', { Width: '200' })
@@ -193,11 +198,18 @@ const flows = {
     starts(flac, 'fLaC')
     starts(await convert('tone.flac', flac, 'mp3', { Bitrate: '64' }), 'ID3')
   },
-  async archives(convert) {
+  async archives(convert, page) {
     const book = await convert('book.txt', 'A short story.', 'epub')
     const seven = await convert('book.zip', book, '7z')
     starts(seven, '7z\xbc\xaf')
-    starts(await convert('book.7z', seven, 'tgz'), '\x1f\x8b')
+    const tgz = await convert('book.7z', seven, 'tgz')
+    starts(tgz, '\x1f\x8b')
+    // Zeros after the end, as tapes and some servers leave them, do no harm.
+    starts(await convert('book.tgz', Buffer.concat([tgz, Buffer.alloc(512)]), 'zip'), 'PK')
+    // The checksum at the end no longer matches, though the archive inside still opens.
+    tgz[tgz.length - 6] ^= 1
+    await assert.rejects(convert('damaged.tgz', tgz, 'zip'), /damaged\.tgz to zip: CRC Failed/)
+    await page.getByRole('button', { name: 'Clear' }).click()
     starts(await convert('result.7z', seven, 'zip'), 'PK')
     const nested = zipSync({ 'payload.tar': await convert('book.7z', seven, 'tar') })
     const tar = (await convert('nested.zip', nested, 'tar')).toString('latin1')

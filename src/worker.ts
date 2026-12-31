@@ -210,9 +210,7 @@ const pandoc: Run = async (doc, from, to, _options, progress) => {
   else if (from === 'csv' || from === 'tsv') input = new Blob([tableHtml(parseCsv(await decode(input)), true)])
   else if (from === 'fb2') {
     // Pandoc expects UTF-8, and stops on cover pages: it reads them before the pictures they point to.
-    const raw = await input.arrayBuffer()
-    const encoding = new TextDecoder('latin1').decode(raw.slice(0, 200)).match(/encoding=["']([\w-]+)/)?.[1]
-    const xml = new TextDecoder(encoding ?? 'utf-8').decode(raw)
+    const xml = await decode(input)
     input = new Blob([xml.replace(/(<\?xml[^>]*encoding=["'])[\w-]+/, '$1utf-8').replace(/<coverpage>.*?<\/coverpage>/s, '')])
   }
   const title = baseName(doc.name)
@@ -242,12 +240,13 @@ const sevenzip: Run = async (doc, from, to, options, progress) => {
   const log: string[] = []
   const zip = await load({ wasmBinary, print: (s) => log.push(s), printErr: (s) => log.push(s), stdin: () => 0 })
   const { FS } = zip
+  // Whether it worked. Exit code 1 is only a warning.
   const run = (...args: string[]) => {
-    log.length = 0
     try {
-      zip.callMain(args)
+      return (zip.callMain(args) as unknown as number) <= 1
     } catch (e) {
-      log.push(String(e))
+      log.push(`ERROR: ${e}`)
+      return false
     }
   }
   const files = (dir: string) => FS.readdir(dir).filter((f) => f !== '.' && f !== '..')
@@ -273,22 +272,26 @@ const sevenzip: Run = async (doc, from, to, options, progress) => {
         ? t('This archive needs the right password. Add it under Options.')
         : t('This archive could not be read'),
     )
-  const problem = log.find((l) => /wrong password|^ERROR/i.test(l))
-  if (problem) throw new Error(problem.replace(/^ERROR:\s*/i, ''))
+  // From both runs: damage to a compressed tarball may only show in the first. Padding after the end is harmless.
+  const problems = log.filter((l) => /wrong password|^ERROR/i.test(l) && !/after the end of the payload/.test(l))
+  if (problems.length)
+    throw new Error(problems.find((l) => !/^ERRORS:/i.test(l))?.replace(/^ERROR:\s*/i, '') ?? t('This archive could not be read'))
 
   progress(t('Packing archive'))
   const compressor = { tgz: 'gzip', tbz2: 'bzip2', txz: 'xz', 'tar.7z': '7z' }[to]
   const type = compressor ? 'tar' : to === 'jar' ? 'zip' : to
   // 7-Zip picks the extension, so the result gets a folder of its own.
   FS.mkdir('/packed')
-  run('a', `-t${type}`, '/packed/result', '.', '-y')
-  if (compressor && files('/packed').length) {
+  log.length = 0
+  let packed = run('a', `-t${type}`, '/packed/result', '.', '-y')
+  if (compressor && packed) {
     const tar = `/in/${baseName(doc.name)}.tar`
     FS.rename(`/packed/${files('/packed')[0]}`, tar)
-    run('a', `-t${compressor}`, '/packed/result', tar, '-y')
+    packed = run('a', `-t${compressor}`, '/packed/result', tar, '-y')
   }
   const [result] = files('/packed')
-  if (!result) throw new Error(log.find((l) => /error/i.test(l)) ?? t('The archive could not be written'))
+  // A run that failed can leave part of an archive behind.
+  if (!packed || !result) throw new Error(log.find((l) => /error/i.test(l)) ?? t('The archive could not be written'))
   return [output(doc, to, FS.readFile(`/packed/${result}`) as Uint8Array<ArrayBuffer>)]
 }
 
@@ -300,7 +303,7 @@ const fonts: Run = async (doc, from, to, _options, progress) => {
   // Exported, but missing from the package's types.
   const { woff2ttf, ttf2woff, eot2ttf, ttf2eot } = fontEditor as unknown as Record<
     string, (font: ArrayBuffer, codec?: Record<string, (data: number[]) => Uint8Array>) => ArrayBuffer>
-  const { inflate, deflate } = await import('pako')
+  const { unzlibSync, zlibSync } = await import('fflate')
   if (from === 'woff2' || to === 'woff2') {
     // The package looks for its WASM file on disk unless it sees a window.
     const scope = self as unknown as { window?: unknown }
@@ -313,7 +316,7 @@ const fonts: Run = async (doc, from, to, _options, progress) => {
   const unwrap: Record<string, () => ArrayBuffer | Uint8Array> = {
     woff2: () => woff2.decode(input),
     woff: () => {
-      const sfnt = new Uint8Array(woff2ttf(input, { inflate: (data) => inflate(Uint8Array.from(data)) }))
+      const sfnt = new Uint8Array(woff2ttf(input, { inflate: (data) => unzlibSync(Uint8Array.from(data)) }))
       sfnt.set(new Uint8Array(input, 4, 4))
       return sfnt
     },
@@ -335,7 +338,7 @@ const fonts: Run = async (doc, from, to, _options, progress) => {
   if (to === 'woff2') return [output(doc, to, woff2.encode(font) as BlobPart)]
   if (to === 'eot') return [output(doc, to, ttf2eot(font))]
   if (to === 'woff') {
-    const woff = ttf2woff(font, { deflate: (data) => deflate(Uint8Array.from(data)) })
+    const woff = ttf2woff(font, { deflate: (data) => zlibSync(Uint8Array.from(data)) })
     new Uint8Array(woff).set(new Uint8Array(font, 0, 4), 4)
     return [output(doc, to, woff)]
   }
